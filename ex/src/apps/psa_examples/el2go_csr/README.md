@@ -75,6 +75,7 @@ ex/src/apps/psa_examples/el2go_csr/
 │       └── frdmmcxa287/             # FRDM-MCXA287 (TF-M NS)
 ├── port/
 │   └── el2go_csr_mbedtls_user_config.h  # MbedTLS configuration
+│   └── el2go_csr_mbedtls4x_user_config.h  # MbedTLS4x configuration
 └── CMakeLists.txt                   # Standalone CMake build system
 ```
 

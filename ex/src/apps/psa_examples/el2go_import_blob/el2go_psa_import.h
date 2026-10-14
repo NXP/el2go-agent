@@ -11,7 +11,7 @@
 #define _EL2GO_PSA_IMPORT_H_
 
 #ifndef BLOB_AREA 
-#define BLOB_AREA       0x084B0000U
+#define BLOB_AREA       0x088B0000U
 #endif
 
 #ifndef BLOB_AREA_SIZE

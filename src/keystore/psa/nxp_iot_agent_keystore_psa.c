@@ -42,7 +42,7 @@
 
 #if defined(NXP_IOT_AGENT_ENABLE_LITE)
 
-#define BLOB_AREA       0x084B0000U
+#define BLOB_AREA       0x088B0000U
 #define BLOB_AREA_SIZE  0x2000U
 
 struct BlobBuffer {

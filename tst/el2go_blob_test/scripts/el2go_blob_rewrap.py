@@ -167,8 +167,8 @@ class DeviceSettings:
         return result
 
 PREDEFINED_SETTINGS: dict[SupportedDevices, DeviceSettings] = {
-    SupportedDevices.rw610: DeviceSettings(SupportedDevices.rw610, "0x084B0000", "999340000610"),
-    SupportedDevices.rw612: DeviceSettings(SupportedDevices.rw612, "0x084B0000", "999340000612"),
+    SupportedDevices.rw610: DeviceSettings(SupportedDevices.rw610, "0x088B0000", "999340000610"),
+    SupportedDevices.rw612: DeviceSettings(SupportedDevices.rw612, "0x088B0000", "999340000612"),
     SupportedDevices.mcxn947: DeviceSettings(SupportedDevices.mcxn947, "0x001C0000", "999340000274", blob_flash_le_add=b'\x00\x00\x1C\x00'),
     SupportedDevices.mcxn947t: DeviceSettings(SupportedDevices.mcxn947t, "0x000C0000", "999340000287", blob_flash_le_add=b'\x00\x00\x0C\x00'),
     SupportedDevices.mcxn236: DeviceSettings(SupportedDevices.mcxn236, "0x000C4000", "999340002301", blob_flash_le_add=b'\x00\x40\x0C\x00'),

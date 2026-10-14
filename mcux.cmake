@@ -1,4 +1,4 @@
-# Copyright 2024 NXP
+# Copyright 2024, 2026 NXP
 # SPDX-License-Identifier: Apache-2.0
 
 if(CONFIG_MCUX_COMPONENT_middleware.nxp_iot_agent.lwip_enet)
@@ -47,6 +47,7 @@ if(CONFIG_MCUX_COMPONENT_middleware.nxp_iot_agent.psa)
                 ex/src/utils/iot_agent_claimcode_import.c
                 ex/src/utils/mbedtls_psa/iot_agent_psa_sign_test.c
                 platform/tfm/*.c
+                platform/tfm/psa_crypto_its.h
                 src/keystore/psa/*.c
                 src/keystore/psa/*.h
         BASE_PATH ${SdkRootDirPath}/middleware/nxp_iot_agent/
@@ -55,6 +56,7 @@ if(CONFIG_MCUX_COMPONENT_middleware.nxp_iot_agent.psa)
         INCLUDES ex/inc
                  ex/inc/mbedtls_psa
                  src/keystore/psa
+                 platform/tfm
         BASE_PATH ${SdkRootDirPath}/middleware/nxp_iot_agent/
     )
 endif()

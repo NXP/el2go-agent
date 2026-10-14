@@ -11,6 +11,10 @@
 #include "mbedtls/debug.h"
 #endif
 
+#ifdef MBEDTLS_ERROR_C
+#include <mbedtls/error.h>
+#endif
+
 #include <mbedtls/ssl.h>
 #include <nxp_iot_agent.h>
 #include <nxp_iot_agent_log.h>
@@ -306,12 +310,21 @@ int network_connect(void* opaque_ctx)
 disconnect:
 	IOT_AGENT_ERROR("Failed to establish SSL connection (Error: 0x%04X, Verify: 0x%X)", (uint32_t)ret, verify_result);
 #ifdef MBEDTLS_ERROR_C
+#if defined(MBEDTLS_VERSION_MAJOR) && (MBEDTLS_VERSION_MAJOR >= 4)
+	{
+		char error_buffer[256] = { 0 };
+
+		mbedtls_strerror(ret, error_buffer, sizeof(error_buffer));
+		IOT_AGENT_ERROR("Mbed TLS error: %s", error_buffer);
+	}
+#else
 	if (mbedtls_high_level_strerr(ret) != NULL) {
 		IOT_AGENT_ERROR("High-level error: %s", mbedtls_high_level_strerr(ret));
 	}
 	if (mbedtls_low_level_strerr(ret) != NULL) {
 		IOT_AGENT_ERROR("Low-level error: %s", mbedtls_low_level_strerr(ret));
 	}
+#endif
 #endif
 	network_lowlevel_disconnect(network_context);
 exit:

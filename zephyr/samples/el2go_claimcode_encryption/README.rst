@@ -101,4 +101,4 @@ Sample Output
     claimcode (*): *** dynamic data ***
     claimcode (*): *** dynamic data ***
     claimcode (*): *** dynamic data ***
-    claimcode information written to flash at address 0x84a0000
+    claimcode information written to flash at address 0x88A0000

@@ -1024,9 +1024,9 @@ iot_agent_status_t iot_agent_utils_create_self_signed_edgelock2go_certificate(
 	const uint8_t serial_bytes[1] = { 1U };
 
 	mbedtls_x509write_cert crt;
+#if defined(MBEDTLS_VERSION_NUMBER) && (MBEDTLS_VERSION_NUMBER < 0x04000000)
 	mbedtls_mpi serial;
 
-#if defined(MBEDTLS_VERSION_NUMBER) && (MBEDTLS_VERSION_NUMBER < 0x04000000)
 	mbedtls_entropy_context entropy;
 	mbedtls_ctr_drbg_context ctr_drbg;
 	const char *pers = "edglock2go_self_signed_cert";
@@ -1037,9 +1037,9 @@ iot_agent_status_t iot_agent_utils_create_self_signed_edgelock2go_certificate(
 
 	mbedtls_x509write_crt_init(&crt);
 	mbedtls_pk_init(&loaded_issuer_key);
+#if defined(MBEDTLS_VERSION_NUMBER) && (MBEDTLS_VERSION_NUMBER < 0x04000000)
 	mbedtls_mpi_init(&serial);
 
-#if defined(MBEDTLS_VERSION_NUMBER) && (MBEDTLS_VERSION_NUMBER < 0x04000000)
 	mbedtls_ctr_drbg_init(&ctr_drbg);
 	mbedtls_entropy_init(&entropy);
 
@@ -1112,7 +1112,7 @@ iot_agent_status_t iot_agent_utils_create_self_signed_edgelock2go_certificate(
 
 	// if the usage or other extension fields are not set, mbedTLS generates an extension field with 0 lenght
 	// which is a not valid option. at least one of the extansions must be present
-	mbedtls_x509write_crt_set_key_usage(&crt, MBEDTLS_X509_KU_DIGITAL_SIGNATURE);
+	ret = mbedtls_x509write_crt_set_key_usage(&crt, MBEDTLS_X509_KU_DIGITAL_SIGNATURE);
 	ASSERT_OR_EXIT_MSG(ret == 0, "mbedtls_x509write_crt_set_key_usage failed with 0x%08x", ret);
 
 	// Note: mbedtls_x509write_crt_der writes the cert to the end of the buffer!
@@ -1129,9 +1129,9 @@ iot_agent_status_t iot_agent_utils_create_self_signed_edgelock2go_certificate(
 exit:
 	mbedtls_x509write_crt_free(&crt);
 	mbedtls_pk_free(&loaded_issuer_key);
+#if defined(MBEDTLS_VERSION_NUMBER) && (MBEDTLS_VERSION_NUMBER < 0x04000000)
 	mbedtls_mpi_free(&serial);
 
-#if defined(MBEDTLS_VERSION_NUMBER) && (MBEDTLS_VERSION_NUMBER < 0x04000000)
 	mbedtls_ctr_drbg_free(&ctr_drbg);
 	mbedtls_entropy_free(&entropy);
 #endif //#if defined(MBEDTLS_VERSION_NUMBER) && (MBEDTLS_VERSION_NUMBER < 0x04000000)

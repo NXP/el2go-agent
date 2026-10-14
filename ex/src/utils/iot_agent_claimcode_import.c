@@ -16,7 +16,7 @@
 #include "psa_crypto_its.h"
 
 #ifndef CLAIM_CODE_INFO_ADDRESS
-#define CLAIM_CODE_INFO_ADDRESS (0x084A0000U)
+#define CLAIM_CODE_INFO_ADDRESS (0x088A0000U)
 #endif
 
 // An indicator to be able to make a fast and easy decision whether there is
