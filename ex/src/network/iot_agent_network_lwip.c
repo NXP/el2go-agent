@@ -1,5 +1,5 @@
 /*
- * Copyright 2018-2025 NXP
+ * Copyright 2018-2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  *
@@ -25,14 +25,23 @@
 #include "ethernetif.h"
 #include "lwip/netifapi.h"
 
+#define IS_N10T_cm33_core0_SERIES() ( \
+    defined(MCXN546_cm33_core0_SERIES)  || defined(MCXN946_cm33_core0_SERIES) || \
+    defined(MCXN526_cm33_core0_SERIES)  || defined(MCXN536_cm33_core0_SERIES) || \
+    defined(MCXN526T_cm33_core0_SERIES) || defined(MCXN536T_cm33_core0_SERIES) || \
+    defined(MCXN546T_cm33_core0_SERIES) || defined(MCXN556S_cm33_core0_SERIES) || \
+    defined(MCXN556T_cm33_core0_SERIES) || defined(MCXN946T_cm33_core0_SERIES) || \
+    defined(MCXN947T_cm33_core0_SERIES) \
+)
+
 #if defined(LPC_ENET)
 #include "fsl_enet.h"
 #ifdef EXAMPLE_USE_100M_ENET_PORT
-#if defined(MCXN547_cm33_core0_SERIES) || defined(MCXN947_cm33_core0_SERIES)
+#if defined(MCXN547_cm33_core0_SERIES) || defined(MCXN947_cm33_core0_SERIES) || IS_N10T_cm33_core0_SERIES()
 #include "fsl_phylan8741.h"
 #else
 #include "fsl_phyksz8081.h"
-#endif // MCXN547_cm33_core0_SERIES || MCXN947_cm33_core0_SERIES
+#endif // MCXN547_cm33_core0_SERIES || MCXN947_cm33_core0_SERIES || IS_N10T_cm33_core0_SERIES
 #else
 #include "fsl_phyrtl8211f.h"
 #endif // EXAMPLE_USE_100M_ENET_PORT
@@ -42,7 +51,7 @@
 #define EXAMPLE_CLOCK_FREQ CLOCK_GetRootClockFreq(kCLOCK_Root_Bus)
 #elif defined(MIMXRT1062_SERIES)
 #define EXAMPLE_CLOCK_FREQ CLOCK_GetFreq(kCLOCK_IpgClk)
-#elif defined(MCXN547_cm33_core0_SERIES) || defined(MCXN947_cm33_core0_SERIES)
+#elif defined(MCXN547_cm33_core0_SERIES) || defined(MCXN947_cm33_core0_SERIES) || IS_N10T_cm33_core0_SERIES()
 #define EXAMPLE_CLOCK_FREQ (50000000U)
 #else
 #define EXAMPLE_CLOCK_FREQ CLOCK_GetFreq(kCLOCK_CoreSysClk)
@@ -54,7 +63,7 @@
 #ifdef EXAMPLE_USE_100M_ENET_PORT
 /* Address of PHY interface. */
 #define EXAMPLE_PHY_ADDRESS BOARD_ENET0_PHY_ADDRESS
-#if defined(MCXN547_cm33_core0_SERIES) || defined(MCXN947_cm33_core0_SERIES)
+#if defined(MCXN547_cm33_core0_SERIES) || defined(MCXN947_cm33_core0_SERIES) || IS_N10T_cm33_core0_SERIES()
 phy_lan8741_resource_t g_phy_resource_agent;
 /* PHY operations. */
 #define EXAMPLE_PHY_OPS &phylan8741_ops
@@ -68,7 +77,7 @@ phy_ksz8081_resource_t g_phy_resource_agent;
 /* ENET instance select. */
 #define EXAMPLE_NETIF_INIT_FN ethernetif0_init
 #define EXAMPLE_ENET ENET
-#endif // MCXN547_cm33_core0_SERIES || MCXN947_cm33_core0_SERIES
+#endif // MCXN547_cm33_core0_SERIES || MCXN947_cm33_core0_SERIES || IS_N10T_cm33_core0_SERIES
 #else
 /* Address of PHY interface. */
 #define EXAMPLE_PHY_ADDRESS BOARD_ENET1_PHY_ADDRESS
@@ -130,7 +139,7 @@ static struct netif fsl_netif0;
 static void MDIO_Init(void)
 {
     (void)CLOCK_EnableClock(s_enetClock[ENET_GetInstance(EXAMPLE_ENET)]);
-#if defined(MCXN547_cm33_core0_SERIES) || defined(MCXN947_cm33_core0_SERIES)
+#if defined(MCXN547_cm33_core0_SERIES) || defined(MCXN947_cm33_core0_SERIES) || IS_N10T_cm33_core0_SERIES()
     ENET_SetSMI(EXAMPLE_ENET, CLOCK_GetCoreSysClkFreq());
 #else
     ENET_SetSMI(EXAMPLE_ENET, EXAMPLE_CLOCK_FREQ, false);
