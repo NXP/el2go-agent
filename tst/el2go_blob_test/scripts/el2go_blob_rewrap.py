@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright 2024-2025 NXP
+# Copyright 2024-2026 NXP
 # SPDX-License-Identifier: Apache-2.0
 
 import re
@@ -38,7 +38,8 @@ class SupportedDevices(Enum):
     rw612 = 1
     mcxn947 = 2
     mcxn236 = 3
-    
+    mcxn947t = 4 
+
     def __str__(self) -> str:
         return self.name
 
@@ -66,6 +67,7 @@ class RewrapConfig:
     rtp_json_path: Path
     prov_fw_path: Path
     output_path: Path
+    debugger: str = "pyocd"
 
     def is_valid_data(self) -> bool:
         result = True
@@ -100,6 +102,10 @@ class RewrapConfig:
 
         self.output_path = Path(self.output_path)
 
+        if not isinstance(self.debugger, str) or not self.debugger:
+            print_colored(f"Debugger interface '{self.debugger}' is not valid!", ConsoleColor.WARN)
+            result = False
+
         return result
 
     @classmethod
@@ -123,6 +129,9 @@ class RewrapConfig:
         template.append("# Output path for the JSON file containing the rewrapped EL2GO objects")
         template.append("output_path: <path to json>")
         template.append("")
+        template.append("# Debugger interface used by nxpdebugmbox (e.g. pyocd, jlink, lauterbach)")
+        template.append("debugger: pyocd")
+        template.append("")
         return "\n".join(template)
 
 @dataclass
@@ -137,6 +146,7 @@ class DeviceSettings:
     com: Optional[str] = None
     prov_flow: Optional[SupportedProvisionFlows] = None
     blob_flash_le_add: Optional[bytes] = None
+    debugger: str = "pyocd"
 
     def __str__(self) -> str:
         result = ""
@@ -151,7 +161,8 @@ class DeviceSettings:
         if(self.prov_fw_path):
             result += f"Provisioning firmware: {self.prov_fw_path.as_posix()}\n"
 
-        result += f"Provisioning flow: {self.prov_flow}"
+        result += f"Provisioning flow: {self.prov_flow}\n"
+        result += f"Debugger interface: {self.debugger}"
 
         return result
 
@@ -159,6 +170,7 @@ PREDEFINED_SETTINGS: dict[SupportedDevices, DeviceSettings] = {
     SupportedDevices.rw610: DeviceSettings(SupportedDevices.rw610, "0x084B0000", "999340000610"),
     SupportedDevices.rw612: DeviceSettings(SupportedDevices.rw612, "0x084B0000", "999340000612"),
     SupportedDevices.mcxn947: DeviceSettings(SupportedDevices.mcxn947, "0x001C0000", "999340000274", blob_flash_le_add=b'\x00\x00\x1C\x00'),
+    SupportedDevices.mcxn947t: DeviceSettings(SupportedDevices.mcxn947t, "0x001C0000", "999340000287", blob_flash_le_add=b'\x00\x00\x1C\x00'),
     SupportedDevices.mcxn236: DeviceSettings(SupportedDevices.mcxn236, "0x000C4000", "999340002301", blob_flash_le_add=b'\x00\x40\x0C\x00'),
 }
 
@@ -263,7 +275,8 @@ def wrap_blobs(settings: DeviceSettings, raw_blobs: bytes, blobs_total_size: int
     
     # Note: Depending on the SPSDK version, it may be necessary to add the
     # --interface option to the nxpdebugmbox commands.
-    run_command(f"nxpdebugmbox cmd -f {settings.soc} ispmode -m 1")
+    dbg: str = f"--interface {settings.debugger}"
+    run_command(f"nxpdebugmbox {dbg} cmd -f {settings.soc} ispmode -m 1")
 
     if((settings.soc == SupportedDevices.rw610) or (settings.soc == SupportedDevices.rw612)):
         assert(settings.prov_flow == SupportedProvisionFlows.product_based)
@@ -287,10 +300,10 @@ def wrap_blobs(settings: DeviceSettings, raw_blobs: bytes, blobs_total_size: int
         run_command(f"el2go-host utils get-fw-version {com}")
         run_command(f"el2go-host prod run-provisioning {com} -c {el2go_host_config_path.as_posix()} -f {settings.soc} --dry-run")
 
-        run_command(f"nxpdebugmbox cmd -f {settings.soc} ispmode -m 1")
+        run_command(f"nxpdebugmbox {dbg} cmd -f {settings.soc} ispmode -m 1")
         run_command(f"blhost {com} -- fill-memory 0x20001000 0x4 0xC0000008")
         run_command(f"blhost {com} -- configure-memory 0x9 0x20001000")
-    elif((settings.soc == SupportedDevices.mcxn947) or (settings.soc == SupportedDevices.mcxn236)):
+    elif((settings.soc == SupportedDevices.mcxn947) or (settings.soc == SupportedDevices.mcxn236) or (settings.soc == SupportedDevices.mcxn947t)):
         if(spsdk_higher_than_340):
             prov_flow = "prod" if (settings.prov_flow == SupportedProvisionFlows.product_based) else "dev"
 
@@ -299,7 +312,7 @@ def wrap_blobs(settings: DeviceSettings, raw_blobs: bytes, blobs_total_size: int
             time.sleep(1)
             run_command(f"el2go-host utils get-fw-version {com}")
             run_command(f"el2go-host {prov_flow} run-provisioning {com} -c {el2go_host_config_path.as_posix()} -f {settings.soc}")
-            run_command(f"nxpdebugmbox cmd -f {settings.soc} ispmode -m 1")
+            run_command(f"nxpdebugmbox {dbg} cmd -f {settings.soc} ispmode -m 1")
         else:
             assert(settings.blob_flash_le_add is not None)
             user_config: bytes = (
@@ -315,7 +328,7 @@ def wrap_blobs(settings: DeviceSettings, raw_blobs: bytes, blobs_total_size: int
             run_command(f"blhost {com} -- write-memory 0x20000100 {raw_blobs_path.as_posix()}")
             run_command(f"blhost {com} -- receive-sb-file {settings.prov_fw_path.as_posix()}")
             time.sleep(1)
-            run_command(f"nxpdebugmbox cmd -f {settings.soc} ispmode -m 1")
+            run_command(f"nxpdebugmbox {dbg} cmd -f {settings.soc} ispmode -m 1")
     else:
         print_colored(f"The device '{settings.soc}' is not implemented!", ConsoleColor.FAIL)
         sys.exit(-1)
@@ -406,8 +419,8 @@ def rewrap_blobs(settings: DeviceSettings) -> None:
         return
     
     if(not spsdk_higher_than_340):
-        if(((settings.soc == SupportedDevices.mcxn947) or (settings.soc == SupportedDevices.mcxn236)) and (settings.prov_flow == SupportedProvisionFlows.product_based)):
-            print_colored("Your spsdk version doesn't support Product Based provisioning for mcxn947 and mcxn236! Please use spsdk 3.4.1 or higher!", ConsoleColor.FAIL)
+        if(((settings.soc == SupportedDevices.mcxn947) or (settings.soc == SupportedDevices.mcxn236) or (settings.soc == SupportedDevices.mcxn947t)) and (settings.prov_flow == SupportedProvisionFlows.product_based)):
+            print_colored("Your spsdk version doesn't support Product Based provisioning for mcxn947, mcxn236 and mcxn947t! Please use spsdk 3.4.1 or higher!", ConsoleColor.FAIL)
             return
     
     required_data = []
@@ -542,6 +555,8 @@ def main():
                         default=SupportedDevices.mcxn947.name, help='Soc name, for which re_wrapping is being done')
     parser.add_argument('--prov-flow', type=str, choices=[flow.name for flow in SupportedProvisionFlows], 
                         default=SupportedProvisionFlows.proxy.name, help='The provisioning flow used to for Secure Objects creation')
+    parser.add_argument('--debugger', type=str, default=None,
+                        help='Debugger interface used by nxpdebugmbox (e.g. pyocd, jlink, lauterbach). Overrides config file value.')
     args = parser.parse_args()
 
     enable_debug_logging(args.verbose)
@@ -574,6 +589,8 @@ def main():
             parser.error(no_config_str + " You have to define a provisioning flow!")
 
         rewrapConf = RewrapConfig(args.family, args.prov_flow, args.com, args.rtp_json_path, args.prov_fw_path, args.output)
+        if args.debugger is not None:
+            rewrapConf.debugger = args.debugger
     else:
         config_path: Path =  args.config
         if(not config_path.is_file()):
@@ -587,6 +604,8 @@ def main():
             missing_args = str(e.args[0]).split("'")[1::2]
             error_msg = f"The config '{config_path.as_posix()}' is missing following arguments: {missing_args}"
             parser.error(error_msg)
+        if args.debugger is not None:
+            rewrapConf.debugger = args.debugger
 
     if(not rewrapConf.is_valid_data()):
         print_colored("Fix the warnings to proceed!", ConsoleColor.FAIL)
@@ -598,6 +617,7 @@ def main():
     settings.rewrapped_json_path = rewrapConf.output_path
     settings.com = rewrapConf.com_port
     settings.prov_flow = rewrapConf.prov_flow
+    settings.debugger = rewrapConf.debugger
     
     if(unprocessed_blobs_path.exists() and unprocessed_blobs_path.is_file()):
         filetime = datetime.fromtimestamp(os.path.getmtime(unprocessed_blobs_path))
