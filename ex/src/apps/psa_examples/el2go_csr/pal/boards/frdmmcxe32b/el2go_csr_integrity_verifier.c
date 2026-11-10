@@ -13,7 +13,7 @@
 #define CRC32_POLYNOMIAL    (0x04C11DB7U) 
 #define CRC32_SEED_VALUE    (0xFFFFFFFFU)
 
-// The MCXE31B supports only one instance of CRC module.
+// The MCXE32B supports only one instance of CRC module.
 // See Chapter 55, Section 1 of the Reference Manual, linked
 // in the board specific README.md
 #define CRC_INSTANCE_NR     (0U) 
