@@ -14,8 +14,6 @@
 #define CRC32_SEED_VALUE    (0xFFFFFFFFU)
 
 // The MCXE32B supports only one instance of CRC module.
-// See Chapter 55, Section 1 of the Reference Manual, linked
-// in the board specific README.md
 #define CRC_INSTANCE_NR     (0U) 
 
 static csr_integrity_verifier_t crc32_verify_builtin(uint8_t *data, size_t size, const uint8_t* expected_crc)
