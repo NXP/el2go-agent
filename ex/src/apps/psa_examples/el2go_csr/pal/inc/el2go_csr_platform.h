@@ -29,6 +29,19 @@ typedef enum _platform_status
  */
 platform_status_t platform_init(void);
 
+/*! @brief Perform platform-specific actions after application completes
+ * 
+ * This function is called after the el2go_csr application finishes successfully.
+ * Platform-specific implementations may:
+ * - Enter ISP/bootloader mode for re-programming (NXP devices)
+ * - Trigger a system reset
+ * - Enter low-power mode
+ * - Or do nothing (stub implementation)
+ * 
+ * @note This function may or may not return depending on platform implementation
+ */
+void platform_post_application_hook(void);
+
 
 #ifdef __cplusplus
 }

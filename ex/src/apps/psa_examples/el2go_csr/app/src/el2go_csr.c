@@ -258,5 +258,9 @@ exit:
     }
     
     LOG(LOG_INFO, "########### EdgeLock2GO Certificate Signing Request App. EXIT ###########\r\n");
+    
+    // Platform-specific post-application actions (e.g., enter ISP mode)
+    platform_post_application_hook();
+    
     return (int)(spsdk_status == SPSDK_STATUS_CODE_SUCCESS); 
 }

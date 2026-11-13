@@ -10,6 +10,10 @@
 #include "el2go_csr_bsp.h"
 #include "secure_storage.h"
 
+#define BOOTLOADER_API_TREE_ADDR        (0x14847000u)
+#define RUN_BOOTLOADER_API(arg)         ((*(void(**)(void*))BOOTLOADER_API_TREE_ADDR)(arg))
+#define ENTER_ISP_MODE_ARGUMENT         (0xEB100000u)
+
 platform_status_t platform_init(void)
 {
     BOARD_InitHardware();
@@ -25,4 +29,13 @@ platform_status_t platform_init(void)
 
     LOG(LOG_TRACE, "Platform (FRDMKW43) has been initialized successfully. \r\n");
     return kStatus_PLATFORM_INIT_SUCCESS;
+}
+
+void platform_post_application_hook(void)
+{
+    uint32_t arg = ENTER_ISP_MODE_ARGUMENT; 
+    
+    LOG(LOG_TRACE, "Platform (FRDMKW43) entering ISP mode! \r\n"); 
+    
+    RUN_BOOTLOADER_API(&arg);
 }
