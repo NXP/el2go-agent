@@ -31,7 +31,8 @@ el2go_host_config_path = workspace.joinpath("el2go_config.yml")
 debug_logging_enabled = False
 
 MAX_BLOBS_REWRAP_RUN = 16
-MAX_BLOB_SIZE_REWRAP_RUN = 16128
+MAX_BLOB_SIZE_REWRAP_RUN = 16128          # default for mcxn947/mcxn236
+MAX_BLOB_SIZE_REWRAP_RUN_MCXN947T = 28672 
 
 class SupportedDevices(Enum):
     rw610 = 0
@@ -147,6 +148,7 @@ class DeviceSettings:
     prov_flow: Optional[SupportedProvisionFlows] = None
     blob_flash_le_add: Optional[bytes] = None
     debugger: str = "pyocd"
+    max_blob_size: int = MAX_BLOB_SIZE_REWRAP_RUN  # max total blob bytes per rewrap batch; device-specific
 
     def __str__(self) -> str:
         result = ""
@@ -170,7 +172,7 @@ PREDEFINED_SETTINGS: dict[SupportedDevices, DeviceSettings] = {
     SupportedDevices.rw610: DeviceSettings(SupportedDevices.rw610, "0x088B0000", "999340000610"),
     SupportedDevices.rw612: DeviceSettings(SupportedDevices.rw612, "0x088B0000", "999340000612"),
     SupportedDevices.mcxn947: DeviceSettings(SupportedDevices.mcxn947, "0x001C0000", "999340000274", blob_flash_le_add=b'\x00\x00\x1C\x00'),
-    SupportedDevices.mcxn947t: DeviceSettings(SupportedDevices.mcxn947t, "0x000C0000", "999340000287", blob_flash_le_add=b'\x00\x00\x0C\x00'),
+    SupportedDevices.mcxn947t: DeviceSettings(SupportedDevices.mcxn947t, "0x000C0000", "999340000287", blob_flash_le_add=b'\x00\x00\x0C\x00', max_blob_size=MAX_BLOB_SIZE_REWRAP_RUN_MCXN947T),
     SupportedDevices.mcxn236: DeviceSettings(SupportedDevices.mcxn236, "0x000C4000", "999340002301", blob_flash_le_add=b'\x00\x40\x0C\x00'),
 }
 
@@ -453,8 +455,8 @@ def rewrap_blobs(settings: DeviceSettings) -> None:
         if(len(blobs) >= (MAX_BLOBS_REWRAP_RUN - 1)):
             print_colored(f"You have too many required secure objects! ({len(blobs)}/15)", ConsoleColor.FAIL)
             sys.exit(-6)
-        if(blobs_total_size >= (MAX_BLOB_SIZE_REWRAP_RUN - 500)):
-            print_colored(f"Your required secure objects are using too much memory! ({blobs_total_size}/{MAX_BLOB_SIZE_REWRAP_RUN - 500})", ConsoleColor.FAIL)
+        if(blobs_total_size >= (settings.max_blob_size - 500)):
+            print_colored(f"Your required secure objects are using too much memory! ({blobs_total_size}/{settings.max_blob_size - 500})", ConsoleColor.FAIL)
             sys.exit(-6)
 
         for provisioning in device['rtpProvisionings']:
@@ -468,7 +470,7 @@ def rewrap_blobs(settings: DeviceSettings) -> None:
 
             blob = base64.b64decode(base64_string)
 
-            if((len(blobs) + 1 <= MAX_BLOBS_REWRAP_RUN) and (blobs_total_size + len(blob) <= MAX_BLOB_SIZE_REWRAP_RUN)):
+            if((len(blobs) + 1 <= MAX_BLOBS_REWRAP_RUN) and (blobs_total_size + len(blob) <= settings.max_blob_size)):
                 blobs.append(blob)
                 blobs_total_size += len(blob)
             else:
