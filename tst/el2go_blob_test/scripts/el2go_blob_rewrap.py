@@ -32,7 +32,7 @@ debug_logging_enabled = False
 
 MAX_BLOBS_REWRAP_RUN = 16
 MAX_BLOB_SIZE_REWRAP_RUN = 16128          # default for mcxn947/mcxn236
-MAX_BLOB_SIZE_REWRAP_RUN_MCXN947T = 28672 
+MAX_BLOB_SIZE_REWRAP_RUN_MCXN947T = 28672-256 # remove 256 bytes for offset 
 
 class SupportedDevices(Enum):
     rw610 = 0
@@ -172,7 +172,7 @@ PREDEFINED_SETTINGS: dict[SupportedDevices, DeviceSettings] = {
     SupportedDevices.rw610: DeviceSettings(SupportedDevices.rw610, "0x088B0000", "999340000610"),
     SupportedDevices.rw612: DeviceSettings(SupportedDevices.rw612, "0x088B0000", "999340000612"),
     SupportedDevices.mcxn947: DeviceSettings(SupportedDevices.mcxn947, "0x001C0000", "999340000274", blob_flash_le_add=b'\x00\x00\x1C\x00'),
-    SupportedDevices.mcxn947t: DeviceSettings(SupportedDevices.mcxn947t, "0x000C0000", "999340000287", blob_flash_le_add=b'\x00\x00\x0C\x00', max_blob_size=MAX_BLOB_SIZE_REWRAP_RUN_MCXN947T),
+    SupportedDevices.mcxn947t: DeviceSettings(SupportedDevices.mcxn947t, "0x000C4000", "999340000287", blob_flash_le_add=b'\x00\x40\x0C\x00', max_blob_size=MAX_BLOB_SIZE_REWRAP_RUN_MCXN947T),
     SupportedDevices.mcxn236: DeviceSettings(SupportedDevices.mcxn236, "0x000C4000", "999340002301", blob_flash_le_add=b'\x00\x40\x0C\x00'),
 }
 
