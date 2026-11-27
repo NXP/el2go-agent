@@ -14,7 +14,11 @@
 
 #include <mbedtls/version.h>
 #include "psa/crypto.h"
+#if defined(NXP_IOT_AGENT_HAVE_PSA_IMPL_TFM) && (NXP_IOT_AGENT_HAVE_PSA_IMPL_TFM == 1)
+#include <psa/internal_trusted_storage.h>
+#else
 #include "psa_crypto_its.h"
+#endif
 
 #include "nxp_iot_agent_utils_protobuf.h"
 

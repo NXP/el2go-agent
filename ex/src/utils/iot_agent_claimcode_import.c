@@ -13,7 +13,11 @@
 #include "nxp_iot_agent_utils.h"
 
 #include "psa/crypto.h"
+#if defined(NXP_IOT_AGENT_HAVE_PSA_IMPL_TFM) && (NXP_IOT_AGENT_HAVE_PSA_IMPL_TFM == 1)
+#include <psa/internal_trusted_storage.h>
+#else
 #include "psa_crypto_its.h"
+#endif
 
 #ifndef CLAIM_CODE_INFO_ADDRESS
 #define CLAIM_CODE_INFO_ADDRESS (0x088A0000U)

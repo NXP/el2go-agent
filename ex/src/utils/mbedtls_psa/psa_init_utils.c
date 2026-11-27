@@ -1,11 +1,15 @@
 /*
- * Copyright 2021,2023-2024 NXP
+ * Copyright 2021,2023-2024, 2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  *
  */
 #include "psa_init_utils.h"
+#if defined(NXP_IOT_AGENT_HAVE_PSA_IMPL_TFM) && (NXP_IOT_AGENT_HAVE_PSA_IMPL_TFM == 1)
+#include <psa/internal_trusted_storage.h>
+#else
 #include "psa_crypto_its.h"
+#endif
 #include "nxp_iot_agent_macros.h"
 #include "nxp_iot_agent_macros_psa.h"
 #include "nxp_iot_agent_log.h"

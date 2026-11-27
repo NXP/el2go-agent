@@ -41,7 +41,11 @@
 #include <mbedtls/ctr_drbg.h>
 #include <mbedtls/sha256.h>
 #endif //#if defined(MBEDTLS_VERSION_NUMBER) && (MBEDTLS_VERSION_NUMBER < 0x04000000)
+#if defined(NXP_IOT_AGENT_HAVE_PSA_IMPL_TFM) && (NXP_IOT_AGENT_HAVE_PSA_IMPL_TFM == 1)
+#include <psa/internal_trusted_storage.h>
+#else
 #include "psa_crypto_its.h"
+#endif
 #endif
 
 #ifdef NXP_IOT_AGENT_ENABLE_LITE
