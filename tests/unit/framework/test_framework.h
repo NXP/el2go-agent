@@ -564,6 +564,17 @@ void test_framework_set_suite_setup(test_setup_func_t setup, void *params);
 void test_framework_set_suite_teardown(test_teardown_func_t teardown, void *params);
 
 /**
+ * @brief Set a per-test setup function.
+ *
+ * The function is called before every registered test of the suite runs.
+ * Pass @c NULL for @p setup to disable it. Reset by test_framework_init().
+ *
+ * @param setup  Function to call before each test (may be @c NULL).
+ * @param params Optional parameters to pass to @p setup (may be @c NULL).
+ */
+void test_framework_set_test_setup(test_setup_func_t setup, void *params);
+
+/**
  * @brief Register a test function.
  *
  * Registers a test function to be executed by test_framework_run().

@@ -25,6 +25,8 @@ static test_setup_func_t suite_setup;
 static void *suite_setup_params;
 static test_teardown_func_t suite_teardown;
 static void *suite_teardown_params;
+static test_setup_func_t test_setup;
+static void *test_setup_params;
 
 void test_framework_init(void)
 {
@@ -33,6 +35,8 @@ void test_framework_init(void)
     suite_setup_params = NULL;
     suite_teardown = NULL;
     suite_teardown_params = NULL;
+    test_setup = NULL;
+    test_setup_params = NULL;
     memset(tests, 0, sizeof(tests));
 }
 
@@ -40,6 +44,12 @@ void test_framework_set_suite_setup(test_setup_func_t setup, void *params)
 {
     suite_setup = setup;
     suite_setup_params = params;
+}
+
+void test_framework_set_test_setup(test_setup_func_t setup, void *params)
+{
+    test_setup = setup;
+    test_setup_params = params;
 }
 
 void test_framework_set_suite_teardown(test_teardown_func_t teardown, void *params)
@@ -92,6 +102,10 @@ int test_framework_run(void)
     for (i = 0; i < test_count; i++) {
         TEST_PRINT_INFO("[RUN] %s\n", tests[i].name);
         (void)fflush(stdout);
+
+        if (test_setup != NULL) {
+            test_setup(test_setup_params);
+        }
 
         bool result = tests[i].func(tests[i].params);
 
