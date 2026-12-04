@@ -13,9 +13,9 @@
  * @brief Component tests for the public FWUAL API surface (OTA_CT_FW).
  *
  * Drives the real FWUAL backend through the public API over real flash + NVS
- * (CT_CAP_MCUBOOT). On native_sim the backend runs on the flash simulator
- * with stubbed trailer functions; on rw612 it runs on genuine MCUboot +
- * flash. Stops short of activate()+reboot and fault injection, which live in
+ * (CT_CAP_MCUBOOT or CT_CAP_ROM_DUALBOOT). With MCUboot on native_sim the backend
+ * runs on the flash simulator with stubbed trailer functions; on rw612 it runs on
+ * genuine MCUboot + flash. The RW61x ROM backend runs on a flash-simulator port. Stops short of activate()+reboot and fault injection, which live in
  * the internal suite.
  *
  * @{
@@ -93,13 +93,13 @@ static fwual_result_t write_full_image(fwual_session_t *session, const fwual_cap
 }
 
 /**
- * @brief Common test prologue: require the MCUboot-backed FWUAL capability
- *        and (re)initialise the backend.
+ * @brief Common test prologue: require a flash-backed FWUAL backend (MCUboot or
+ *        RW61x ROM dual-image boot) and (re)initialise the backend.
  */
-#define CT_FW_ENTER()                           \
-    do {                                        \
-        TEST_REQUIRE_CAP(CT_CAP_MCUBOOT);       \
-        TEST_ASSERT_EQ(FWUAL_OK, fwual_init()); \
+#define CT_FW_ENTER()                                   \
+    do {                                                \
+        TEST_REQUIRE_ANY_CAP(CT_CAP_FWUAL_ANY_BACKEND); \
+        TEST_ASSERT_EQ(FWUAL_OK, fwual_init());         \
     } while (0)
 
 /* Init and Capability Tests */
@@ -1198,7 +1198,7 @@ static test_result_t test_fwual_write_null_data(void)
     fwual_image_desc_t desc = { 0 };
     test_result_t result = TEST_PASS;
 
-    TEST_REQUIRE_CAP(CT_CAP_MCUBOOT);
+    TEST_REQUIRE_ANY_CAP(CT_CAP_FWUAL_ANY_BACKEND);
     /* Re-init to ensure any leaked session is cleared. */
     TEST_ASSERT_EQ(FWUAL_OK, fwual_init());
     fill_desc(&desc);
@@ -1229,7 +1229,7 @@ static test_result_t test_fwual_write_zero_len(void)
     fwual_image_desc_t desc = { 0 };
     test_result_t result = TEST_PASS;
 
-    TEST_REQUIRE_CAP(CT_CAP_MCUBOOT);
+    TEST_REQUIRE_ANY_CAP(CT_CAP_FWUAL_ANY_BACKEND);
     TEST_ASSERT_EQ(FWUAL_OK, fwual_init());
     fill_desc(&desc);
 
@@ -1260,7 +1260,7 @@ static test_result_t test_fwual_rollback_after_commit(void)
     fwual_image_desc_t desc = { 0 };
     test_result_t result = TEST_PASS;
 
-    TEST_REQUIRE_CAP(CT_CAP_MCUBOOT);
+    TEST_REQUIRE_ANY_CAP(CT_CAP_FWUAL_ANY_BACKEND);
     TEST_ASSERT_EQ(FWUAL_OK, fwual_init());
     TEST_ASSERT_EQ(FWUAL_OK, fwual_get_caps(&caps));
     fill_desc(&desc);

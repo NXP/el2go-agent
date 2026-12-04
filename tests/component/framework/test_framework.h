@@ -31,6 +31,7 @@ enum ct_cap {
     CT_CAP_MCUBOOT = (1U << 3),        /**< MCUboot slot/trailer management present. */
     CT_CAP_REBOOT = (1U << 4),         /**< Target can reboot and re-enter (hardware only). */
     CT_CAP_REAL_FLASH = (1U << 5),     /**< Real/emulated flash + NVS persistence. */
+    CT_CAP_ROM_DUALBOOT = (1U << 6),   /**< RW61x ROM dual-image boot backend present. */
 };
 
 /** @return Capability bitmask of the running target (provided by board glue). */
@@ -40,6 +41,12 @@ uint32_t ct_backend_caps(void);
 static inline bool ct_has_caps(uint32_t caps)
 {
     return (ct_backend_caps() & caps) == caps;
+}
+
+/** @brief true if the backend advertises at least one capability of @p caps. */
+static inline bool ct_has_any_cap(uint32_t caps)
+{
+    return (ct_backend_caps() & caps) != 0U;
 }
 
 #define TEST_LOG(fmt, ...) (void)printf("[CT] " fmt "\n", ##__VA_ARGS__)
@@ -57,6 +64,17 @@ static inline bool ct_has_caps(uint32_t caps)
     } while (0)
 
 /** Explicitly skip the current body with a reason. */
+#define TEST_REQUIRE_ANY_CAP(caps)                                           \
+    do {                                                                     \
+        if (!ct_has_any_cap(caps)) {                                         \
+            TEST_LOG("SKIP: none of the capabilities 0x%x present", (caps)); \
+            return TEST_SKIP;                                                \
+        }                                                                    \
+    } while (0)
+
+/** Any FWUAL backend that drives real or emulated flash (MCUboot or RW61x ROM dual-image boot). */
+#define CT_CAP_FWUAL_ANY_BACKEND (CT_CAP_MCUBOOT | CT_CAP_ROM_DUALBOOT)
+
 #define TEST_SKIP_WITH(reason)     \
     do {                           \
         TEST_LOG("SKIP: " reason); \
