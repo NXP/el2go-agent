@@ -79,6 +79,8 @@ uint32_t rw61x_rom_fake_boot(void);
 
 /* Fault knobs (one-shot). */
 void rw61x_rom_fake_fail_next_erase(void);
+/* Fail the n-th erase call from now (1 = next call). */
+void rw61x_rom_fake_fail_nth_erase(uint32_t n);
 void rw61x_rom_fake_fail_next_write(void);
 void rw61x_rom_fake_fail_next_flush(void);
 void rw61x_rom_fake_fail_next_read(void);

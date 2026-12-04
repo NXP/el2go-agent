@@ -26,7 +26,4 @@ void rw61x_ct_corrupt_image(uint32_t image_index);
 /* Simulated reset: ROM boot selection; returns the image that runs now. */
 uint32_t rw61x_ct_boot(void);
 
-/* Provided by the RW61x ROM backend: clear its RAM state as after a reset. */
-void fwual_rw61x_rom_test_reset(void);
-
 #endif /* RW61X_CT_PORT_H_ */

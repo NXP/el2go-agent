@@ -28,6 +28,14 @@
 #define RW61X_ROM_VERSION_OFFSET 0x600UL
 /* Value of an unprogrammed version word. */
 #define RW61X_ROM_VERSION_UNPROGRAMMED 0xFFFFFFFFUL
+/* Offset of the image length field inside the master boot image (MBI) header. */
+#define RW61X_ROM_MBI_LENGTH_OFFSET 0x20UL
+/* Offset of the image type field inside the MBI header. */
+#define RW61X_ROM_MBI_TYPE_OFFSET 0x24UL
+/* Smallest MBI that holds the length and type fields. */
+#define RW61X_ROM_MBI_MIN_SIZE 0x28UL
+/* First word of an SB3 container ("sbv3", little-endian). */
+#define RW61X_ROM_SB3_MAGIC 0x33766273UL
 
 /* Result of a port call. */
 typedef enum {

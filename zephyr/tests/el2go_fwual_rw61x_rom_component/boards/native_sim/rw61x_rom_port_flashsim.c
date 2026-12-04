@@ -21,10 +21,16 @@
 #include "rw61x_rom_port.h"
 
 #define CT_SECTOR_SIZE 0x1000UL
+#define CT_AREA_SIZE (2UL * RW61X_CT_IMAGE_OFFSET)
 
 static const struct flash_area *s_fa;
 static uint32_t s_running;
 static bool s_corrupt[2];
+
+static bool range_ok(uint32_t offset, uint32_t len)
+{
+    return (offset <= CT_AREA_SIZE) && (len <= (CT_AREA_SIZE - offset));
+}
 
 static rw61x_rom_status_t open_area(void)
 {
@@ -52,16 +58,18 @@ uint32_t rw61x_rom_port_running_image(void)
 
 rw61x_rom_status_t rw61x_rom_port_erase(uint32_t offset, uint32_t len)
 {
-    if (((offset % CT_SECTOR_SIZE) != 0U) || ((len % CT_SECTOR_SIZE) != 0U)) {
+    if (((offset % CT_SECTOR_SIZE) != 0U) || ((len % CT_SECTOR_SIZE) != 0U) ||
+        !range_ok(offset, len)) {
         return RW61X_ROM_ERR_PARAM;
     }
     if (open_area() != RW61X_ROM_OK) {
         return RW61X_ROM_ERR_IO;
     }
-    if ((offset < RW61X_CT_IMAGE_OFFSET) && ((offset + len) > 0U)) {
+    /* Erasing (part of) an image area removes an emulated corruption of that image. */
+    if ((len != 0U) && (offset < RW61X_CT_IMAGE_OFFSET)) {
         s_corrupt[0] = false;
     }
-    if ((offset + len) > RW61X_CT_IMAGE_OFFSET) {
+    if ((len != 0U) && ((offset + len) > RW61X_CT_IMAGE_OFFSET)) {
         s_corrupt[1] = false;
     }
     return (flash_area_erase(s_fa, offset, len) == 0) ? RW61X_ROM_OK : RW61X_ROM_ERR_IO;
@@ -69,8 +77,11 @@ rw61x_rom_status_t rw61x_rom_port_erase(uint32_t offset, uint32_t len)
 
 rw61x_rom_status_t rw61x_rom_port_write(uint32_t offset, const uint8_t *data, uint32_t len)
 {
-    if ((data == NULL) || (open_area() != RW61X_ROM_OK)) {
+    if ((data == NULL) || !range_ok(offset, len)) {
         return RW61X_ROM_ERR_PARAM;
+    }
+    if (open_area() != RW61X_ROM_OK) {
+        return RW61X_ROM_ERR_IO;
     }
     return (flash_area_write(s_fa, offset, data, len) == 0) ? RW61X_ROM_OK : RW61X_ROM_ERR_IO;
 }
@@ -82,8 +93,11 @@ rw61x_rom_status_t rw61x_rom_port_flush(void)
 
 rw61x_rom_status_t rw61x_rom_port_read(uint32_t offset, uint8_t *dst, uint32_t len)
 {
-    if ((dst == NULL) || (open_area() != RW61X_ROM_OK)) {
+    if ((dst == NULL) || !range_ok(offset, len)) {
         return RW61X_ROM_ERR_PARAM;
+    }
+    if (open_area() != RW61X_ROM_OK) {
+        return RW61X_ROM_ERR_IO;
     }
     return (flash_area_read(s_fa, offset, dst, len) == 0) ? RW61X_ROM_OK : RW61X_ROM_ERR_IO;
 }
@@ -120,9 +134,18 @@ void rw61x_ct_reset_device(uint16_t running_version)
 {
     uint8_t fcb[RW61X_ROM_FCB_SIZE];
     uint32_t w = (uint32_t)running_version | ((uint32_t)(uint16_t)~running_version << 16);
+    const struct flash_area *nvs = NULL;
 
-    (void)open_area();
-    (void)flash_area_erase(s_fa, 0, 2U * RW61X_CT_IMAGE_OFFSET);
+    /* Fresh device: empty FWUAL state storage (NVS) ... */
+    if (flash_area_open(PARTITION_ID(storage_partition), &nvs) == 0) {
+        (void)flash_area_erase(nvs, 0, nvs->fa_size);
+        flash_area_close(nvs);
+    }
+    /* ... and only image 0 programmed. */
+    if (open_area() != RW61X_ROM_OK) {
+        return;
+    }
+    (void)flash_area_erase(s_fa, 0, CT_AREA_SIZE);
     for (uint32_t i = 0U; i < sizeof(fcb); i++) {
         fcb[i] = (uint8_t)(0xC0U + (i & 0x0FU));
     }

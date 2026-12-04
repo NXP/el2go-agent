@@ -15,8 +15,9 @@
  * Drives the real FWUAL backend through the public API over real flash + NVS
  * (CT_CAP_MCUBOOT or CT_CAP_ROM_DUALBOOT). With MCUboot on native_sim the backend
  * runs on the flash simulator with stubbed trailer functions; on rw612 it runs on
- * genuine MCUboot + flash. The RW61x ROM backend runs on a flash-simulator port. Stops short of activate()+reboot and fault injection, which live in
- * the internal suite.
+ * genuine MCUboot + flash. The RW61x ROM backend runs on a flash-simulator port.
+ * Stops short of activate()+reboot and fault injection, which live in the
+ * internal suite.
  *
  * @{
  */

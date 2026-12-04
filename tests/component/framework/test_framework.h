@@ -63,7 +63,7 @@ static inline bool ct_has_any_cap(uint32_t caps)
         }                                                           \
     } while (0)
 
-/** Explicitly skip the current body with a reason. */
+/** Skip the current body unless at least one capability of @p caps is present. */
 #define TEST_REQUIRE_ANY_CAP(caps)                                           \
     do {                                                                     \
         if (!ct_has_any_cap(caps)) {                                         \
@@ -75,6 +75,7 @@ static inline bool ct_has_any_cap(uint32_t caps)
 /** Any FWUAL backend that drives real or emulated flash (MCUboot or RW61x ROM dual-image boot). */
 #define CT_CAP_FWUAL_ANY_BACKEND (CT_CAP_MCUBOOT | CT_CAP_ROM_DUALBOOT)
 
+/** Explicitly skip the current body with a reason. */
 #define TEST_SKIP_WITH(reason)     \
     do {                           \
         TEST_LOG("SKIP: " reason); \

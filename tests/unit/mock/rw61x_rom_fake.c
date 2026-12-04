@@ -10,10 +10,10 @@
 
 #define FAKE_FLASH_SIZE (2UL * RW61X_ROM_FAKE_MAX_IMAGE_OFFSET)
 #define FAKE_PAGES (FAKE_FLASH_SIZE / RW61X_ROM_FAKE_PAGE_SIZE)
-#define SB3_MAGIC 0x33766273UL /* "sbv3" little-endian */
 
-/* Page programming state. */
-enum page_state { PAGE_ERASED = 0, PAGE_OPEN, PAGE_CLOSED };
+/* Page programming state (fake assumption: a programmed page is not programmed again, a partially
+ * written page accepts contiguous writes until flushed). */
+typedef enum { PAGE_ERASED = 0, PAGE_OPEN, PAGE_CLOSED } page_state_t;
 
 static uint8_t s_flash[FAKE_FLASH_SIZE];
 static uint8_t s_page[FAKE_PAGES];
@@ -23,6 +23,7 @@ static uint32_t s_running;
 static bool s_corrupt[2];
 
 static bool s_fail_erase;
+static uint32_t s_fail_erase_nth;
 static bool s_fail_write;
 static bool s_fail_flush;
 static bool s_fail_read;
@@ -55,9 +56,12 @@ static void put_le32(uint8_t *p, uint32_t v)
     p[3] = (uint8_t)(v >> 24);
 }
 
+/* Valid range: the two image areas of the configured layout (whole fake flash if disabled). */
 static bool range_ok(uint32_t offset, uint32_t len)
 {
-    return (offset <= FAKE_FLASH_SIZE) && (len <= (FAKE_FLASH_SIZE - offset));
+    uint32_t limit = (s_image_offset == 0U) ? FAKE_FLASH_SIZE : (2U * s_image_offset);
+
+    return (offset <= limit) && (len <= (limit - offset));
 }
 
 static uint32_t image_base(uint32_t index)
@@ -169,6 +173,12 @@ rw61x_rom_status_t rw61x_rom_port_erase(uint32_t offset, uint32_t len)
         s_fail_erase = false;
         return RW61X_ROM_ERR_IO;
     }
+    if (s_fail_erase_nth != 0U) {
+        s_fail_erase_nth--;
+        if (s_fail_erase_nth == 0U) {
+            return RW61X_ROM_ERR_IO;
+        }
+    }
     return erase(offset, len);
 }
 
@@ -247,6 +257,9 @@ rw61x_rom_status_t rw61x_rom_port_sb3_pump(const uint8_t *data, uint32_t len)
     if (!s_sb3_active || (data == NULL)) {
         return RW61X_ROM_ERR_PARAM;
     }
+    if ((s_sb3_total != 0U) && (s_sb3_received >= s_sb3_total)) {
+        return RW61X_ROM_ERR_PARAM; /* container already complete */
+    }
     if ((s_sb3_received + len) > sizeof(s_sb3_buf)) {
         return RW61X_ROM_ERR_PARAM;
     }
@@ -255,12 +268,17 @@ rw61x_rom_status_t rw61x_rom_port_sb3_pump(const uint8_t *data, uint32_t len)
     if (s_sb3_received < RW61X_ROM_FAKE_SB3_HEADER_SIZE) {
         return RW61X_ROM_MORE_DATA;
     }
-    if (get_le32(s_sb3_buf) != SB3_MAGIC) {
+    if (get_le32(s_sb3_buf) != RW61X_ROM_SB3_MAGIC) {
         s_sb3_active = false;
         return RW61X_ROM_ERR_SIGNATURE;
     }
     s_sb3_total = get_le32(&s_sb3_buf[4]);
     s_sb3_payload_len = get_le32(&s_sb3_buf[8]);
+    if ((s_sb3_total < RW61X_ROM_FAKE_SB3_HEADER_SIZE) || (s_sb3_total > sizeof(s_sb3_buf)) ||
+        (s_sb3_payload_len > (s_sb3_total - RW61X_ROM_FAKE_SB3_HEADER_SIZE))) {
+        s_sb3_active = false;
+        return RW61X_ROM_ERR_SIGNATURE; /* malformed container */
+    }
     if (s_sb3_mode == RW61X_ROM_FAKE_SB3_FAIL_SIGNATURE) {
         s_sb3_active = false;
         return RW61X_ROM_ERR_SIGNATURE;
@@ -295,6 +313,7 @@ void rw61x_rom_fake_reset(uint32_t image_offset)
     s_corrupt[0] = false;
     s_corrupt[1] = false;
     s_fail_erase = false;
+    s_fail_erase_nth = 0U;
     s_fail_write = false;
     s_fail_flush = false;
     s_fail_read = false;
@@ -337,14 +356,21 @@ void rw61x_rom_fake_seed_image(uint32_t image_index, uint32_t version_word, uint
     for (uint32_t i = 0U; i < body_len; i++) {
         img[RW61X_ROM_IMAGE_HEADER_SIZE + i] = (uint8_t)(i * 7U + image_index);
     }
-    if (body_len >= 0x28U) {
-        put_le32(&img[RW61X_ROM_IMAGE_HEADER_SIZE + 0x20U], body_len);
-        put_le32(&img[RW61X_ROM_IMAGE_HEADER_SIZE + 0x24U], mbi_type);
+    if (body_len >= RW61X_ROM_MBI_MIN_SIZE) {
+        put_le32(&img[RW61X_ROM_IMAGE_HEADER_SIZE + RW61X_ROM_MBI_LENGTH_OFFSET], body_len);
+        put_le32(&img[RW61X_ROM_IMAGE_HEADER_SIZE + RW61X_ROM_MBI_TYPE_OFFSET], mbi_type);
     }
     put_le32(&img[RW61X_ROM_VERSION_OFFSET], version_word);
-    (void)memset(&s_page[base / RW61X_ROM_FAKE_PAGE_SIZE], PAGE_CLOSED,
-                 (RW61X_ROM_IMAGE_HEADER_SIZE + body_len + RW61X_ROM_FAKE_PAGE_SIZE - 1U) /
-                     RW61X_ROM_FAKE_PAGE_SIZE);
+    /* Close only pages holding programmed bytes (an erased version page stays writable). */
+    for (uint32_t off = 0U; off < (RW61X_ROM_IMAGE_HEADER_SIZE + body_len);
+         off += RW61X_ROM_FAKE_PAGE_SIZE) {
+        for (uint32_t i = 0U; i < RW61X_ROM_FAKE_PAGE_SIZE; i++) {
+            if (img[off + i] != 0xFFU) {
+                s_page[(base + off) / RW61X_ROM_FAKE_PAGE_SIZE] = PAGE_CLOSED;
+                break;
+            }
+        }
+    }
     s_corrupt[image_index & 1U] = false;
 }
 
@@ -393,6 +419,11 @@ void rw61x_rom_fake_fail_next_erase(void)
     s_fail_erase = true;
 }
 
+void rw61x_rom_fake_fail_nth_erase(uint32_t n)
+{
+    s_fail_erase_nth = n;
+}
+
 void rw61x_rom_fake_fail_next_write(void)
 {
     s_fail_write = true;
@@ -432,7 +463,7 @@ uint32_t rw61x_rom_fake_sb3_build(uint8_t *buf, uint32_t size, const uint8_t *pa
     if ((buf == NULL) || (size < total)) {
         return 0U;
     }
-    put_le32(buf, SB3_MAGIC);
+    put_le32(buf, RW61X_ROM_SB3_MAGIC);
     put_le32(&buf[4], total);
     put_le32(&buf[8], payload_len);
     put_le32(&buf[12], 0U);

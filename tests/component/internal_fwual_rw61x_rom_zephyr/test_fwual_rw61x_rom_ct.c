@@ -15,6 +15,7 @@
 #include <psa/crypto.h>
 
 #include "fwual/fwual.h"
+#include "fwual_rw61x_rom_test.h"
 #include "rw61x_ct_port.h"
 #include "rw61x_rom_port.h"
 #include "test_fwual_rw61x_rom_ct.h"
@@ -44,8 +45,8 @@ static bool build_img(uint32_t type, uint8_t seed)
     for (uint32_t i = 0U; i < CT_IMG_LEN; i++) {
         s_img[i] = (uint8_t)((i * 29U) ^ seed);
     }
-    put_le32(&s_img[0x20U], CT_IMG_LEN);
-    put_le32(&s_img[0x24U], type);
+    put_le32(&s_img[RW61X_ROM_MBI_LENGTH_OFFSET], CT_IMG_LEN);
+    put_le32(&s_img[RW61X_ROM_MBI_TYPE_OFFSET], type);
     (void)psa_crypto_init();
     return (psa_hash_compute(PSA_ALG_SHA_256, s_img, CT_IMG_LEN, s_hash, sizeof(s_hash), &olen) ==
             PSA_SUCCESS);
@@ -153,12 +154,23 @@ static test_result_t test_fwr_full_update_layout(void)
                    rw61x_rom_port_read(RW61X_CT_IMAGE_OFFSET + RW61X_ROM_IMAGE_HEADER_SIZE, s_rd,
                                        CT_IMG_LEN));
     TEST_ASSERT_MEM_EQ(s_img, s_rd, CT_IMG_LEN);
+    {
+        static uint8_t fcb0[RW61X_ROM_FCB_SIZE];
+        static uint8_t fcb1[RW61X_ROM_FCB_SIZE];
+
+        TEST_ASSERT_EQ(RW61X_ROM_OK, rw61x_rom_port_read(RW61X_ROM_FCB_OFFSET, fcb0, sizeof(fcb0)));
+        TEST_ASSERT_EQ(RW61X_ROM_OK,
+                       rw61x_rom_port_read(RW61X_CT_IMAGE_OFFSET + RW61X_ROM_FCB_OFFSET, fcb1,
+                                           sizeof(fcb1)));
+        TEST_ASSERT_MEM_EQ(fcb0, fcb1, sizeof(fcb0));
+    }
     TEST_ASSERT_EQ(FWUAL_OK, fwual_activate());
     TEST_ASSERT_EQ(0xFFFD0002UL, rw61x_ct_version_word(1U));
     return TEST_PASS;
 }
 
-/* State survives a reset through NVS: WAITING_CONFIRM, confirm -> ACTIVE, still ACTIVE after reset. */
+/* State survives a reset through NVS: WAITING_CONFIRM, confirm -> ACTIVE, still ACTIVE after
+ * a further reset. */
 static test_result_t test_fwr_state_persists_across_reset(void)
 {
     CT_FWR_ENTER(1U);
@@ -245,7 +257,7 @@ static test_result_t test_fwr_sb3_unsupported_port(void)
 
     CT_FWR_ENTER(1U);
     (void)memset(sb3, 0, sizeof(sb3));
-    put_le32(sb3, 0x33766273UL); /* "sbv3" */
+    put_le32(sb3, RW61X_ROM_SB3_MAGIC);
     d = ct_desc();
     d.size = sizeof(sb3);
     TEST_ASSERT_EQ(FWUAL_OK, fwual_open_session(&s));
