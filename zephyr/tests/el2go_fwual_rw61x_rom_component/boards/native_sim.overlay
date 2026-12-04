@@ -1,0 +1,41 @@
+/*
+ * Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Flash simulator layout for the RW61x ROM backend component test:
+ * two 256 KB image areas (image 1 at +0x40000) emulating the ROM dual-image boot.
+ */
+
+/ {
+    chosen {
+        zephyr,secure-storage-its-partition = &its_partition;
+    };
+};
+
+&flash0 {
+    erase-block-size = <4096>;
+    partitions {
+        compatible = "fixed-partitions";
+        #address-cells = <1>;
+        #size-cells = <1>;
+
+        its_partition: partition@120000 {
+            compatible = "zephyr,mapped-partition";
+            label = "its";
+            reg = <0x00120000 DT_SIZE_K(128)>;
+        };
+
+        ota_status_partition: partition@140000 {
+            compatible = "zephyr,mapped-partition";
+            label = "ota_status";
+            reg = <0x00140000 DT_SIZE_K(16)>;
+        };
+
+        dualboot_partition: partition@180000 {
+            compatible = "zephyr,mapped-partition";
+            label = "rw61x-dualboot-emulation";
+            reg = <0x00180000 DT_SIZE_K(512)>;
+        };
+    };
+};
