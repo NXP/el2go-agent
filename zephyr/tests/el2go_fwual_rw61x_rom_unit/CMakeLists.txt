@@ -14,6 +14,8 @@ target_sources(app PRIVATE
     ${AGENT}/tests/unit/framework/test_framework.c
     ${AGENT}/tests/unit/framework/test_utils.c
     ${AGENT}/tests/unit/internal_fwual_rw61x_rom/test_fwual_rw61x_rom.c
+    # Backend-neutral public contract suite (scenario .public).
+    ${AGENT}/tests/unit/public_fwual/test_fwual_public.c
     ${AGENT}/tests/unit/mock/rw61x_rom_fake.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ztest_fwual_rw61x_rom_unit_main.c
     ${AGENT}/zephyr/tests/common/ztest_bridge.c

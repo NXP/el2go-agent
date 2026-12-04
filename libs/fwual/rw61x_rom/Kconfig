@@ -1,0 +1,13 @@
+# Copyright 2026 NXP
+#
+# SPDX-License-Identifier: Apache-2.0
+
+config FWUAL_RW61X_ROM_ACCEPT_PLAIN_IMAGES
+    bool "Accept plain (unchecked) MBI images (tests only)"
+    depends on ZTEST
+    help
+      The RW61x boot ROM checks CRC and signed master boot images before
+      booting them and falls back to the other image if the check fails.
+      Plain images (type 0) are not checked, so by default the RW61x ROM
+      backend rejects them in fwual_verify_image(). Enable only in tests
+      that feed backend-neutral payloads without an MBI header.

@@ -15,6 +15,7 @@
 #include <psa/crypto.h>
 
 #include "fwual/fwual.h"
+#include "fwual_storage_mocks.h"
 #include "rw61x_rom_fake.h"
 #include "test_framework.h"
 #include "test_suites.h"
@@ -749,6 +750,575 @@ exit:
     return test_status;
 }
 
+/* ---- group 10: session and state handling ---- */
+
+/* Open session, prepare and stop at the requested step; returns the session. */
+static fwual_result_t open_prepared(fwual_session_t **s, fwual_image_desc_t *d)
+{
+    fwual_result_t r = fwual_init();
+
+    r = (r == FWUAL_OK) ? fwual_open_session(s) : r;
+    return (r == FWUAL_OK) ? fwual_prepare_image(*s, d) : r;
+}
+
+/* Only image 0 exists: other image IDs are unsupported. */
+static bool test_rom_prepare_unknown_image_id(void *params)
+{
+    bool test_status = true;
+    fwual_session_t *s = NULL;
+    fwual_image_desc_t d = make_desc(BODY_LEN, s_hash);
+
+    (void)params;
+    fresh_device(1U);
+    d.image_id = 1U;
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_init(), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_open_session(&s), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_ERR_UNSUPPORTED, fwual_prepare_image(s, &d), exit);
+
+exit:
+    (void)fwual_close_session(s);
+    return test_status;
+}
+
+/* Delta updates are not supported by the ROM dual-image boot. */
+static bool test_rom_prepare_delta_unsupported(void *params)
+{
+    bool test_status = true;
+    fwual_session_t *s = NULL;
+    fwual_image_desc_t d = make_desc(BODY_LEN, s_hash);
+
+    (void)params;
+    fresh_device(1U);
+    d.update_type = FWUAL_UPDATE_DELTA;
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_init(), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_open_session(&s), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_ERR_UNSUPPORTED, fwual_prepare_image(s, &d), exit);
+
+exit:
+    (void)fwual_close_session(s);
+    return test_status;
+}
+
+/* Preparing the same image twice in one session is refused. */
+static bool test_rom_prepare_twice(void *params)
+{
+    bool test_status = true;
+    fwual_session_t *s = NULL;
+    fwual_image_desc_t d = make_desc(BODY_LEN, s_hash);
+
+    (void)params;
+    fresh_device(1U);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, open_prepared(&s, &d), exit);
+    TEST_ASSERT_NOT_EQUAL_GOTO(FWUAL_OK, fwual_prepare_image(s, &d), exit);
+
+exit:
+    (void)fwual_close_session(s);
+    return test_status;
+}
+
+/* A second session while one is open is busy; after close a new one can be opened. */
+static bool test_rom_session_busy_and_reopen(void *params)
+{
+    bool test_status = true;
+    fwual_session_t *s1 = NULL;
+    fwual_session_t *s2 = NULL;
+
+    (void)params;
+    fresh_device(1U);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_init(), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_open_session(&s1), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_ERR_BUSY, fwual_open_session(&s2), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_close_session(s1), exit);
+    s1 = NULL;
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_open_session(&s2), exit);
+
+exit:
+    (void)fwual_close_session(s1);
+    (void)fwual_close_session(s2);
+    return test_status;
+}
+
+/* check_storage: fits for a prepared image within capacity; unknown image is an error. */
+static bool test_rom_check_storage(void *params)
+{
+    bool test_status = true;
+    fwual_session_t *s = NULL;
+    fwual_image_desc_t d = make_desc(BODY_LEN, s_hash);
+
+    (void)params;
+    fresh_device(1U);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, open_prepared(&s, &d), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_check_storage(s, 0U), exit);
+    TEST_ASSERT_NOT_EQUAL_GOTO(FWUAL_OK, fwual_check_storage(s, 1U), exit);
+
+exit:
+    (void)fwual_close_session(s);
+    return test_status;
+}
+
+/* Finalize before all bytes were written is refused. */
+static bool test_rom_finalize_incomplete(void *params)
+{
+    bool test_status = true;
+    fwual_session_t *s = NULL;
+    fwual_image_desc_t d;
+
+    (void)params;
+    fresh_device(1U);
+    build_image(MBI_CRC_XIP);
+    d = make_desc(BODY_LEN, s_hash);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, open_prepared(&s, &d), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_write(s, 0U, 0U, s_image, CHUNK), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_ERR_INVALID_STATE, fwual_finalize_image(s, 0U), exit);
+
+exit:
+    (void)fwual_close_session(s);
+    return test_status;
+}
+
+/* A flush failure at finalize (last buffered page not programmed) is an I/O error. */
+static bool test_rom_finalize_flush_failure(void *params)
+{
+    bool test_status = true;
+    fwual_session_t *s = NULL;
+    fwual_image_desc_t d;
+
+    (void)params;
+    fresh_device(1U);
+    build_image(MBI_CRC_XIP);
+    d = make_desc(BODY_LEN, s_hash);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, open_prepared(&s, &d), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, write_all(s, s_image, BODY_LEN, CHUNK), exit);
+    rw61x_rom_fake_fail_next_flush();
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_ERR_IO, fwual_finalize_image(s, 0U), exit);
+
+exit:
+    (void)fwual_close_session(s);
+    return test_status;
+}
+
+/* Verify before finalize, commit before verify and activate before commit are refused. */
+static bool test_rom_step_order_enforced(void *params)
+{
+    bool test_status = true;
+    fwual_session_t *s = NULL;
+    fwual_image_desc_t d;
+
+    (void)params;
+    fresh_device(1U);
+    build_image(MBI_CRC_XIP);
+    TEST_ASSERT_GOTO(sha256(s_image, BODY_LEN, s_hash), exit);
+    d = make_desc(BODY_LEN, s_hash);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, open_prepared(&s, &d), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, write_all(s, s_image, BODY_LEN, CHUNK), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_ERR_INVALID_STATE, fwual_verify_image(s, 0U), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_finalize_image(s, 0U), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_ERR_INVALID_STATE, fwual_commit_session(s), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_ERR_INVALID_STATE, fwual_activate(), exit);
+    TEST_ASSERT_GOTO(!fwual_is_image_staged(s, 0U), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_verify_image(s, 0U), exit);
+    TEST_ASSERT_GOTO(fwual_is_image_staged(s, 0U), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_ERR_INVALID_STATE, fwual_activate(), exit);
+    TEST_ASSERT_EQUAL_GOTO(RW61X_ROM_VERSION_UNPROGRAMMED, rw61x_rom_fake_version_word(1U), exit);
+
+exit:
+    (void)fwual_close_session(s);
+    return test_status;
+}
+
+/* Unsupported hash algorithm and wrong hash length are rejected at verify. */
+static bool test_rom_verify_bad_hash_params(void *params)
+{
+    bool test_status = true;
+    fwual_session_t *s = NULL;
+    fwual_image_desc_t d;
+
+    (void)params;
+    fresh_device(1U);
+    build_image(MBI_CRC_XIP);
+    d = make_desc(BODY_LEN, s_hash);
+    d.hash_algo = "sha1";
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, open_prepared(&s, &d), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, write_all(s, s_image, BODY_LEN, CHUNK), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_finalize_image(s, 0U), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_ERR_UNSUPPORTED, fwual_verify_image(s, 0U), exit);
+    (void)fwual_close_session(s);
+    s = NULL;
+
+    fresh_device(1U);
+    d = make_desc(BODY_LEN, s_hash);
+    d.hash_len = 20U;
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, open_prepared(&s, &d), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, write_all(s, s_image, BODY_LEN, CHUNK), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_finalize_image(s, 0U), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_ERR_INVALID_PARAM, fwual_verify_image(s, 0U), exit);
+
+exit:
+    (void)fwual_close_session(s);
+    return test_status;
+}
+
+/* Signed images (type 0x4) are accepted like CRC images. */
+static bool test_rom_verify_accepts_signed_image(void *params)
+{
+    bool test_status = true;
+
+    (void)params;
+    fresh_device(1U);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_init(), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, mbi_update(NULL, MBI_SIGNED_XIP), exit);
+
+exit:
+    return test_status;
+}
+
+/* Cancelling a written image leaves the other image unbootable and a new prepare works. */
+static bool test_rom_cancel_after_write(void *params)
+{
+    bool test_status = true;
+    fwual_session_t *s = NULL;
+    fwual_image_desc_t d;
+
+    (void)params;
+    fresh_device(1U);
+    build_image(MBI_CRC_XIP);
+    d = make_desc(BODY_LEN, s_hash);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, open_prepared(&s, &d), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, write_all(s, s_image, BODY_LEN, CHUNK), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_cancel_image(s, 0U), exit);
+    TEST_ASSERT_EQUAL_GOTO(RW61X_ROM_VERSION_UNPROGRAMMED, rw61x_rom_fake_version_word(1U), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_prepare_image(s, &d), exit);
+    TEST_ASSERT_EQUAL_GOTO(0U, rw61x_rom_fake_boot(), exit);
+
+exit:
+    (void)fwual_close_session(s);
+    return test_status;
+}
+
+/* Confirm is only valid in WAITING_CONFIRM; init is idempotent. */
+static bool test_rom_confirm_wrong_state_and_init_idempotent(void *params)
+{
+    bool test_status = true;
+
+    (void)params;
+    fresh_device(1U);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_init(), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_init(), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_ERR_INVALID_STATE, fwual_confirm(), exit);
+
+exit:
+    return test_status;
+}
+
+/* ---- group 11: activate ordering and power loss around the version word ---- */
+
+/* NVS failure while persisting the expected version: activate fails and the version word is
+ * not written, so the device keeps the running image. */
+static bool test_rom_activate_persist_failure_no_version(void *params)
+{
+    bool test_status = true;
+    fwual_session_t *s = NULL;
+    fwual_image_desc_t d;
+
+    (void)params;
+    fresh_device(1U);
+    build_image(MBI_CRC_XIP);
+    TEST_ASSERT_GOTO(sha256(s_image, BODY_LEN, s_hash), exit);
+    d = make_desc(BODY_LEN, s_hash);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, open_prepared(&s, &d), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, write_all(s, s_image, BODY_LEN, CHUNK), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_finalize_image(s, 0U), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_verify_image(s, 0U), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_commit_session(s), exit);
+    fwual_fake_fail_next_nvs_write(true);
+    TEST_ASSERT_NOT_EQUAL_GOTO(FWUAL_OK, fwual_activate(), exit);
+    TEST_ASSERT_EQUAL_GOTO(RW61X_ROM_VERSION_UNPROGRAMMED, rw61x_rom_fake_version_word(1U), exit);
+    TEST_ASSERT_EQUAL_GOTO(0U, rw61x_rom_fake_boot(), exit);
+
+exit:
+    (void)fwual_close_session(s);
+    return test_status;
+}
+
+/* Power cut before the version word: old image boots, init reports ROLLED_BACK (expected
+ * version persisted but not running). */
+static bool test_rom_power_cut_before_version_write(void *params)
+{
+    bool test_status = true;
+    fwual_session_t *s = NULL;
+    fwual_image_desc_t d;
+
+    (void)params;
+    fresh_device(1U);
+    build_image(MBI_CRC_XIP);
+    TEST_ASSERT_GOTO(sha256(s_image, BODY_LEN, s_hash), exit);
+    d = make_desc(BODY_LEN, s_hash);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, open_prepared(&s, &d), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, write_all(s, s_image, BODY_LEN, CHUNK), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_finalize_image(s, 0U), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_verify_image(s, 0U), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_commit_session(s), exit);
+    rw61x_rom_fake_power_cut_after(0U);
+    (void)fwual_activate();
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, reboot(), exit);
+    TEST_ASSERT_EQUAL_GOTO(0U, rw61x_rom_port_running_image(), exit);
+    TEST_ASSERT_NOT_EQUAL_GOTO(FWUAL_STATE_WAITING_CONFIRM, fwual_get_state(), exit);
+
+exit:
+    return test_status;
+}
+
+/* Torn version write (2 of 4 bytes programmed): invalid encoding, the old image keeps running. */
+static bool test_rom_torn_version_write(void *params)
+{
+    bool test_status = true;
+    fwual_session_t *s = NULL;
+    fwual_image_desc_t d;
+
+    (void)params;
+    fresh_device(1U);
+    build_image(MBI_CRC_XIP);
+    TEST_ASSERT_GOTO(sha256(s_image, BODY_LEN, s_hash), exit);
+    d = make_desc(BODY_LEN, s_hash);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, open_prepared(&s, &d), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, write_all(s, s_image, BODY_LEN, CHUNK), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_finalize_image(s, 0U), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_verify_image(s, 0U), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_commit_session(s), exit);
+    rw61x_rom_fake_power_cut_after(2U);
+    (void)fwual_activate();
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, reboot(), exit);
+    TEST_ASSERT_EQUAL_GOTO(0U, rw61x_rom_port_running_image(), exit);
+
+exit:
+    return test_status;
+}
+
+/* Erase failure during prepare: old image keeps running, after a reset a new update succeeds. */
+static bool test_rom_erase_failure_then_retry(void *params)
+{
+    bool test_status = true;
+
+    (void)params;
+    fresh_device(1U);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_init(), exit);
+    rw61x_rom_fake_fail_next_erase();
+    {
+        fwual_session_t *s = NULL;
+        fwual_image_desc_t d = make_desc(BODY_LEN, s_hash);
+        (void)open_prepared(&s, &d);
+    }
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, reboot(), exit);
+    TEST_ASSERT_EQUAL_GOTO(0U, rw61x_rom_port_running_image(), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, mbi_update(NULL, MBI_CRC_XIP), exit);
+
+exit:
+    return test_status;
+}
+
+/* Version 0xFFFF is the last valid ROM version: no further update can be activated. */
+static bool test_rom_version_exhausted(void *params)
+{
+    bool test_status = true;
+
+    (void)params;
+    fresh_device(0xFFFFU);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_init(), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_ERR_UNSUPPORTED, mbi_update(NULL, MBI_CRC_XIP), exit);
+    TEST_ASSERT_EQUAL_GOTO(RW61X_ROM_VERSION_UNPROGRAMMED, rw61x_rom_fake_version_word(1U), exit);
+
+exit:
+    return test_status;
+}
+
+/* Two consecutive updates ping-pong between the images with increasing versions. */
+static bool test_rom_ping_pong_two_updates(void *params)
+{
+    bool test_status = true;
+
+    (void)params;
+    fresh_device(1U);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_init(), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, mbi_update(NULL, MBI_CRC_XIP), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, reboot(), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_confirm(), exit);
+    TEST_ASSERT_EQUAL_GOTO(1U, rw61x_rom_port_running_image(), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, mbi_update(NULL, MBI_CRC_XIP), exit);
+    TEST_ASSERT_EQUAL_GOTO(rw61x_rom_fake_encode_version(3U), rw61x_rom_fake_version_word(0U),
+                           exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, reboot(), exit);
+    TEST_ASSERT_EQUAL_GOTO(0U, rw61x_rom_port_running_image(), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_STATE_WAITING_CONFIRM, fwual_get_state(), exit);
+
+exit:
+    return test_status;
+}
+
+/* Unconfirmed image stays running after a further reset (no ROM revert, D1). */
+static bool test_rom_unconfirmed_image_not_reverted(void *params)
+{
+    bool test_status = true;
+
+    (void)params;
+    fresh_device(1U);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_init(), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, mbi_update(NULL, MBI_CRC_XIP), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, reboot(), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, reboot(), exit);
+    TEST_ASSERT_EQUAL_GOTO(1U, rw61x_rom_port_running_image(), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_STATE_WAITING_CONFIRM, fwual_get_state(), exit);
+
+exit:
+    return test_status;
+}
+
+/* ---- group 12: more SB3 cases ---- */
+
+/* SB3 container fed in 1-byte chunks (magic split across writes) still works. */
+static bool test_rom_sb3_one_byte_chunks(void *params)
+{
+    bool test_status = true;
+    fwual_session_t *s = NULL;
+    fwual_image_desc_t d;
+    uint32_t len;
+
+    (void)params;
+    fresh_device(2U);
+    build_image(MBI_SIGNED_XIP);
+    len = rw61x_rom_fake_sb3_build(s_sb3, sizeof(s_sb3), s_image, 0x300U);
+    TEST_ASSERT_GOTO(sha256(s_sb3, len, s_hash), exit);
+    d = make_desc(len, s_hash);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, open_prepared(&s, &d), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, write_all(s, s_sb3, len, 1U), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_finalize_image(s, 0U), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_verify_image(s, 0U), exit);
+
+exit:
+    (void)fwual_close_session(s);
+    return test_status;
+}
+
+/* SB3 rollback-blocked status maps to a verification error. */
+static bool test_rom_sb3_rollback_blocked(void *params)
+{
+    bool test_status = true;
+    fwual_session_t *s = NULL;
+    fwual_image_desc_t d;
+    uint32_t len;
+
+    (void)params;
+    fresh_device(2U);
+    build_image(MBI_SIGNED_XIP);
+    len = rw61x_rom_fake_sb3_build(s_sb3, sizeof(s_sb3), s_image, BODY_LEN);
+    d = make_desc(len, s_hash);
+    rw61x_rom_fake_sb3_set_mode(RW61X_ROM_FAKE_SB3_FAIL_ROLLBACK);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, open_prepared(&s, &d), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_ERR_VERIFY, write_all(s, s_sb3, len, CHUNK), exit);
+
+exit:
+    (void)fwual_close_session(s);
+    return test_status;
+}
+
+/* SB3 stream hash mismatch at verify is a corruption error, version word stays erased. */
+static bool test_rom_sb3_hash_mismatch(void *params)
+{
+    bool test_status = true;
+    fwual_session_t *s = NULL;
+    fwual_image_desc_t d;
+    uint32_t len;
+    uint8_t bad[32U];
+
+    (void)params;
+    fresh_device(2U);
+    build_image(MBI_SIGNED_XIP);
+    len = rw61x_rom_fake_sb3_build(s_sb3, sizeof(s_sb3), s_image, BODY_LEN);
+    TEST_ASSERT_GOTO(sha256(s_sb3, len, bad), exit);
+    bad[31] ^= 0x80U;
+    d = make_desc(len, bad);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, open_prepared(&s, &d), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, write_all(s, s_sb3, len, CHUNK), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_finalize_image(s, 0U), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_ERR_CORRUPT, fwual_verify_image(s, 0U), exit);
+    TEST_ASSERT_EQUAL_GOTO(RW61X_ROM_VERSION_UNPROGRAMMED, rw61x_rom_fake_version_word(1U), exit);
+
+exit:
+    (void)fwual_close_session(s);
+    return test_status;
+}
+
+/* SB3 mode does not erase in prepare (the container erases); MBI mode does. */
+static bool test_rom_sb3_prepare_does_not_erase(void *params)
+{
+    bool test_status = true;
+    fwual_session_t *s = NULL;
+    fwual_image_desc_t d;
+    uint32_t len;
+
+    (void)params;
+    fresh_device(2U);
+    build_image(MBI_SIGNED_XIP);
+    len = rw61x_rom_fake_sb3_build(s_sb3, sizeof(s_sb3), s_image, BODY_LEN);
+    d = make_desc(len, s_hash);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, open_prepared(&s, &d), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_write(s, 0U, 0U, s_sb3, CHUNK), exit);
+    TEST_ASSERT_EQUAL_GOTO(0U, rw61x_rom_fake_erase_calls(), exit);
+
+exit:
+    (void)fwual_close_session(s);
+    return test_status;
+}
+
+/* SB3 update while running image 1 loads into image 0 and the next version follows. */
+static bool test_rom_sb3_from_image1(void *params)
+{
+    bool test_status = true;
+    fwual_session_t *s = NULL;
+    fwual_image_desc_t d;
+    uint32_t len;
+
+    (void)params;
+    rw61x_rom_fake_reset(IMG_OFF);
+    rw61x_rom_fake_seed_image(1U, rw61x_rom_fake_encode_version(9U), MBI_SIGNED_XIP, 0x800U);
+    rw61x_rom_fake_set_running(1U);
+    fwual_rw61x_rom_test_reset();
+    build_image(MBI_SIGNED_XIP);
+    len = rw61x_rom_fake_sb3_build(s_sb3, sizeof(s_sb3), s_image, BODY_LEN);
+    TEST_ASSERT_GOTO(sha256(s_sb3, len, s_hash), exit);
+    d = make_desc(len, s_hash);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, open_prepared(&s, &d), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, write_all(s, s_sb3, len, 4096U), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_finalize_image(s, 0U), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_verify_image(s, 0U), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_commit_session(s), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_activate(), exit);
+    TEST_ASSERT_MEMORY_EQUAL_GOTO(s_image, rw61x_rom_fake_flash(HDR), BODY_LEN, exit);
+    TEST_ASSERT_EQUAL_GOTO(rw61x_rom_fake_encode_version(10U), rw61x_rom_fake_version_word(0U),
+                           exit);
+
+exit:
+    (void)fwual_close_session(s);
+    return test_status;
+}
+
+/* ---- group 13: rollback after activate, before reboot ---- */
+
+/* Activated but not rebooted: rollback discards the armed update (other image not bootable). */
+static bool test_rom_rollback_after_activate_before_reboot(void *params)
+{
+    bool test_status = true;
+
+    (void)params;
+    fresh_device(1U);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_init(), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, mbi_update(NULL, MBI_CRC_XIP), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_rollback(), exit);
+    TEST_ASSERT_EQUAL_GOTO(0U, rw61x_rom_fake_boot(), exit);
+
+exit:
+    return test_status;
+}
+
 void register_fwual_rw61x_rom_tests(void)
 {
     TEST_REGISTER_ID("OTA_UT_FWR_0.1", test_fake_program_rules);
@@ -787,4 +1357,33 @@ void register_fwual_rw61x_rom_tests(void)
     TEST_REGISTER_ID("OTA_UT_FWR_8.2", test_rom_sb3_signature_failure);
 
     TEST_REGISTER_ID("OTA_UT_FWR_9.1", test_rom_list_installed_after_update);
+
+    TEST_REGISTER_ID("OTA_UT_FWR_10.1", test_rom_prepare_unknown_image_id);
+    TEST_REGISTER_ID("OTA_UT_FWR_10.2", test_rom_prepare_delta_unsupported);
+    TEST_REGISTER_ID("OTA_UT_FWR_10.3", test_rom_prepare_twice);
+    TEST_REGISTER_ID("OTA_UT_FWR_10.4", test_rom_session_busy_and_reopen);
+    TEST_REGISTER_ID("OTA_UT_FWR_10.5", test_rom_check_storage);
+    TEST_REGISTER_ID("OTA_UT_FWR_10.6", test_rom_finalize_incomplete);
+    TEST_REGISTER_ID("OTA_UT_FWR_10.7", test_rom_finalize_flush_failure);
+    TEST_REGISTER_ID("OTA_UT_FWR_10.8", test_rom_step_order_enforced);
+    TEST_REGISTER_ID("OTA_UT_FWR_10.9", test_rom_verify_bad_hash_params);
+    TEST_REGISTER_ID("OTA_UT_FWR_10.10", test_rom_verify_accepts_signed_image);
+    TEST_REGISTER_ID("OTA_UT_FWR_10.11", test_rom_cancel_after_write);
+    TEST_REGISTER_ID("OTA_UT_FWR_10.12", test_rom_confirm_wrong_state_and_init_idempotent);
+
+    TEST_REGISTER_ID("OTA_UT_FWR_11.1", test_rom_activate_persist_failure_no_version);
+    TEST_REGISTER_ID("OTA_UT_FWR_11.2", test_rom_power_cut_before_version_write);
+    TEST_REGISTER_ID("OTA_UT_FWR_11.3", test_rom_torn_version_write);
+    TEST_REGISTER_ID("OTA_UT_FWR_11.4", test_rom_erase_failure_then_retry);
+    TEST_REGISTER_ID("OTA_UT_FWR_11.5", test_rom_version_exhausted);
+    TEST_REGISTER_ID("OTA_UT_FWR_11.6", test_rom_ping_pong_two_updates);
+    TEST_REGISTER_ID("OTA_UT_FWR_11.7", test_rom_unconfirmed_image_not_reverted);
+
+    TEST_REGISTER_ID("OTA_UT_FWR_12.1", test_rom_sb3_one_byte_chunks);
+    TEST_REGISTER_ID("OTA_UT_FWR_12.2", test_rom_sb3_rollback_blocked);
+    TEST_REGISTER_ID("OTA_UT_FWR_12.3", test_rom_sb3_hash_mismatch);
+    TEST_REGISTER_ID("OTA_UT_FWR_12.4", test_rom_sb3_prepare_does_not_erase);
+    TEST_REGISTER_ID("OTA_UT_FWR_12.5", test_rom_sb3_from_image1);
+
+    TEST_REGISTER_ID("OTA_UT_FWR_13.1", test_rom_rollback_after_activate_before_reboot);
 }
