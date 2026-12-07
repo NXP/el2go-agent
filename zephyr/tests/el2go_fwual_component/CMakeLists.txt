@@ -30,6 +30,7 @@ if(CONFIG_BOARD_NATIVE_SIM)
     target_sources(app PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/boards/native_sim/test_backend.c
         ${ZEPHYR_NXP_IOT_AGENT_MODULE_DIR}/libs/fwual/mcuboot/fwual_mcuboot.c
+        ${ZEPHYR_NXP_IOT_AGENT_MODULE_DIR}/libs/fwual/src/osal/zephyr/fwual_persist_zephyr.c
         ${CMAKE_CURRENT_SOURCE_DIR}/boards/native_sim/fwual_mcuboot_stubs.c
         ${CMAKE_CURRENT_SOURCE_DIR}/boards/native_sim/flash_fault_inject.c
         # No ELS PKC hardware on native_sim; shared with el2go_ota_component.
@@ -52,6 +53,7 @@ zephyr_include_directories(
     ${ZEPHYR_NXP_IOT_AGENT_MODULE_DIR}/libs/net_crypto/mbedtls/compat
     ${ZEPHYR_NXP_IOT_AGENT_MODULE_DIR}/libs/platforms
     ${ZEPHYR_NXP_IOT_AGENT_MODULE_DIR}/libs/fwual/src
+    ${ZEPHYR_NXP_IOT_AGENT_MODULE_DIR}/libs/fwual/src/osal
     ${ZEPHYR_NXP_IOT_AGENT_MODULE_DIR}/libs/osal/include
 )
 

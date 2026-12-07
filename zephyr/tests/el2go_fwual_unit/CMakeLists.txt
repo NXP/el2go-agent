@@ -22,6 +22,7 @@ target_sources(app PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/mocks/fwual_storage_fault_zephyr.c
     # Real FWUAL backend under test, linked against the RAM fakes above.
     ${ZEPHYR_NXP_IOT_AGENT_MODULE_DIR}/libs/fwual/mcuboot/fwual_mcuboot.c
+    ${ZEPHYR_NXP_IOT_AGENT_MODULE_DIR}/libs/fwual/src/osal/zephyr/fwual_persist_zephyr.c
     # fwual.c supplies weak defaults for the public API not overridden above.
     ${ZEPHYR_NXP_IOT_AGENT_MODULE_DIR}/libs/fwual/fwual.c
     # Real SHA-256/ct-memcmp for fwual_verify_image(), see net_crypto_sha256_psa_shim.c.
@@ -47,6 +48,7 @@ zephyr_include_directories(
     ${ZEPHYR_NXP_IOT_AGENT_MODULE_DIR}/libs/net_crypto/mbedtls/compat
     ${ZEPHYR_NXP_IOT_AGENT_MODULE_DIR}/libs/platforms
     ${ZEPHYR_NXP_IOT_AGENT_MODULE_DIR}/libs/fwual/src
+    ${ZEPHYR_NXP_IOT_AGENT_MODULE_DIR}/libs/fwual/src/osal
     ${ZEPHYR_NXP_IOT_AGENT_MODULE_DIR}/libs/osal/include
 )
 

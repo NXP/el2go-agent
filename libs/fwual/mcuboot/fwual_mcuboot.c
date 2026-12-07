@@ -9,16 +9,15 @@
 
 #include "net_crypto.h"
 
-#include <zephyr/kvss/nvs.h>
 #include <zephyr/storage/flash_map.h>
 #include <zephyr/dfu/mcuboot.h>
-#include <zephyr/drivers/flash.h>
 
 #include <bootutil/bootutil_public.h>
 
 #include "fwual/fwual.h"
 #include "compiler.h"
 #include "debug.h"
+#include "fwual_persist.h"
 #include "fwual_state.h"
 
 /** Buffer size used by fwual_sha_fetch for each flash read during SHA-256 streaming.
@@ -91,131 +90,6 @@ static bool s_slots_initialized;
 /*  Internal state — single static instance */
 
 static fwual_internal_state_t s_fwual_state;
-
-/* NVS filesystem handle */
-
-static struct nvs_fs s_nvs_fs;
-
-/* NVS helpers */
-
-static fwual_result_t fwual_nvs_read_state(fwual_update_state_t *out_state)
-{
-    fwual_result_t result = FWUAL_ERR_INTERNAL;
-    ssize_t rc = 0;
-
-    EL2GO_DBG_TRACE_FUNCTION_CALL;
-
-    rc = nvs_read(&s_nvs_fs, FWUAL_NVS_KEY_STATE, out_state, sizeof(*out_state));
-    if (rc == -ENOENT) {
-        /* First boot — no persisted state. */
-        *out_state = FWUAL_UPDATE_STATE_IDLE;
-        result = FWUAL_OK;
-        goto exit;
-    }
-    if (rc < 0) {
-        EL2GO_DBG_PRINTF(ERROR, "nvs_read failed: %d\n", (int)rc);
-        goto exit;
-    }
-
-    result = FWUAL_OK;
-
-exit:
-    return result;
-}
-
-static fwual_result_t fwual_nvs_write_state(fwual_update_state_t state)
-{
-    fwual_result_t result = FWUAL_ERR_INTERNAL;
-    ssize_t rc = 0;
-
-    EL2GO_DBG_TRACE_FUNCTION_CALL;
-
-    rc = nvs_write(&s_nvs_fs, FWUAL_NVS_KEY_STATE, &state, sizeof(state));
-    if (rc < 0) {
-        EL2GO_DBG_PRINTF(ERROR, "nvs_write failed: %d\n", (int)rc);
-        goto exit;
-    }
-    /* rc == 0 means the value was already stored unchanged -- treat as success. */
-    if (rc > 0 && rc != (ssize_t)sizeof(state)) {
-        EL2GO_DBG_PRINTF(ERROR, "nvs_write partial write: %d of %zu\n", (int)rc, sizeof(state));
-        goto exit;
-    }
-
-    result = FWUAL_OK;
-
-exit:
-    return result;
-}
-
-/* NVS helpers for full device lifecycle state */
-
-static fwual_result_t fwual_nvs_read_lifecycle(fwual_state_t *out_state)
-{
-    fwual_result_t result = FWUAL_ERR_INTERNAL;
-    ssize_t rc = 0;
-
-    EL2GO_DBG_TRACE_FUNCTION_CALL;
-
-    rc = nvs_read(&s_nvs_fs, FWUAL_NVS_KEY_LIFECYCLE, out_state, sizeof(*out_state));
-    if (rc == -ENOENT) {
-        *out_state = FWUAL_STATE_IDLE;
-        result = FWUAL_OK;
-        goto exit;
-    }
-    if (rc < 0) {
-        EL2GO_DBG_PRINTF(ERROR, "nvs_read lifecycle failed: %d\n", (int)rc);
-        goto exit;
-    }
-
-    result = FWUAL_OK;
-
-exit:
-    return result;
-}
-
-static fwual_result_t fwual_nvs_write_progress(const fwual_write_progress_t *progress)
-{
-    ssize_t rc = nvs_write(&s_nvs_fs, FWUAL_NVS_KEY_WRITE_PROGRESS, progress, sizeof(*progress));
-
-    EL2GO_DBG_TRACE_FUNCTION_CALL;
-
-    if (rc < 0) {
-        EL2GO_DBG_PRINTF(ERROR, "nvs_write progress failed: %d\n", (int)rc);
-        return FWUAL_ERR_INTERNAL;
-    }
-    /* rc == 0 means the value was already stored unchanged -- treat as success. */
-    if (rc > 0 && rc != (ssize_t)sizeof(*progress)) {
-        EL2GO_DBG_PRINTF(ERROR, "nvs_write progress partial write: %d of %zu\n", (int)rc,
-                         sizeof(*progress));
-        return FWUAL_ERR_INTERNAL;
-    }
-    return FWUAL_OK;
-}
-
-static fwual_result_t fwual_nvs_write_lifecycle(fwual_state_t state)
-{
-    fwual_result_t result = FWUAL_ERR_INTERNAL;
-    ssize_t rc = 0;
-
-    EL2GO_DBG_TRACE_FUNCTION_CALL;
-
-    rc = nvs_write(&s_nvs_fs, FWUAL_NVS_KEY_LIFECYCLE, &state, sizeof(state));
-    if (rc < 0) {
-        EL2GO_DBG_PRINTF(ERROR, "nvs_write lifecycle failed: %d\n", (int)rc);
-        goto exit;
-    }
-    /* rc == 0 means the value was already stored unchanged -- treat as success. */
-    if (rc > 0 && rc != (ssize_t)sizeof(state)) {
-        EL2GO_DBG_PRINTF(ERROR, "nvs_write lifecycle partial write: %d of %zu\n", (int)rc,
-                         sizeof(state));
-        goto exit;
-    }
-
-    result = FWUAL_OK;
-
-exit:
-    return result;
-}
 
 /* MCUBoot slot helpers */
 
@@ -372,8 +246,6 @@ exit:
 __export fwual_result_t fwual_init(void)
 {
     fwual_result_t result = FWUAL_ERR_INTERNAL;
-    struct flash_pages_info info = { 0 };
-    int rc = 0;
 
     EL2GO_DBG_TRACE_API_CALL;
 
@@ -384,25 +256,8 @@ __export fwual_result_t fwual_init(void)
 
     memset(&s_fwual_state, 0, sizeof(s_fwual_state));
 
-    s_nvs_fs.flash_device = PARTITION_DEVICE(storage_partition);
-    s_nvs_fs.offset = (off_t)PARTITION_OFFSET(storage_partition);
-
-    rc = flash_get_page_info_by_offs(s_nvs_fs.flash_device, s_nvs_fs.offset, &info);
-    if (rc != 0) {
-        EL2GO_DBG_PRINTF(ERROR, "flash_get_page_info_by_offs failed: %d\n", rc);
-        goto exit;
-    }
-
-    s_nvs_fs.sector_size = (uint32_t)info.size;
-    if (s_nvs_fs.sector_size == 0U) {
-        EL2GO_DBG_PRINTF(ERROR, "flash page size is zero -- cannot mount NVS\n");
-        goto exit;
-    }
-    s_nvs_fs.sector_count = (uint16_t)(PARTITION_SIZE(storage_partition) / s_nvs_fs.sector_size);
-
-    rc = nvs_mount(&s_nvs_fs);
-    if (rc != 0) {
-        EL2GO_DBG_PRINTF(ERROR, "nvs_mount failed: %d\n", rc);
+    result = fwual_persist_init();
+    if (result != FWUAL_OK) {
         goto exit;
     }
 
@@ -412,12 +267,12 @@ __export fwual_result_t fwual_init(void)
         goto exit;
     }
 
-    result = fwual_nvs_read_state(&s_fwual_state.update_state);
+    result = fwual_persist_read_state(&s_fwual_state.update_state);
     if (result != FWUAL_OK) {
         goto exit;
     }
 
-    result = fwual_nvs_read_lifecycle(&s_fwual_state.lifecycle_state);
+    result = fwual_persist_read_lifecycle(&s_fwual_state.lifecycle_state);
     if (result != FWUAL_OK) {
         goto exit;
     }
@@ -427,7 +282,7 @@ __export fwual_result_t fwual_init(void)
      * so the OTA Agent can call fwual_confirm() to permanently accept it. */
     if (s_fwual_state.lifecycle_state == FWUAL_STATE_REBOOT_REQUIRED) {
         s_fwual_state.lifecycle_state = FWUAL_STATE_WAITING_CONFIRM;
-        result = fwual_nvs_write_lifecycle(s_fwual_state.lifecycle_state);
+        result = fwual_persist_write_lifecycle(s_fwual_state.lifecycle_state);
         if (result != FWUAL_OK) {
             EL2GO_DBG_PRINTF(ERROR, "fwual_init: failed to persist WAITING_CONFIRM: %d\n",
                              (int)result);
@@ -500,7 +355,7 @@ __export fwual_result_t fwual_open_session(fwual_session_t **out_session)
         goto exit;
     }
 
-    result = fwual_nvs_write_state(FWUAL_UPDATE_STATE_SESSION_OPEN);
+    result = fwual_persist_write_state(FWUAL_UPDATE_STATE_SESSION_OPEN);
     if (result != FWUAL_OK) {
         result = FWUAL_ERR_INTERNAL;
         goto exit;
@@ -545,9 +400,9 @@ __export fwual_result_t fwual_close_session(fwual_session_t *session)
     }
 
     /* Persist IDLE before releasing slots — NVS write must precede in-memory update. */
-    result = fwual_nvs_write_state(FWUAL_UPDATE_STATE_IDLE);
+    result = fwual_persist_write_state(FWUAL_UPDATE_STATE_IDLE);
     if (result != FWUAL_OK) {
-        EL2GO_DBG_PRINTF(ERROR, "fwual_nvs_write_state(IDLE) failed during close: %d\n",
+        EL2GO_DBG_PRINTF(ERROR, "fwual_persist_write_state(IDLE) failed during close: %d\n",
                          (int)result);
         goto exit;
     }
@@ -641,9 +496,10 @@ __export fwual_result_t fwual_prepare_image(fwual_session_t *session,
         goto exit;
     }
 
-    result = fwual_nvs_write_state(FWUAL_UPDATE_STATE_IMAGE_PREPARED);
+    result = fwual_persist_write_state(FWUAL_UPDATE_STATE_IMAGE_PREPARED);
     if (result != FWUAL_OK) {
-        EL2GO_DBG_PRINTF(ERROR, "fwual_nvs_write_state(IMAGE_PREPARED) failed: %d\n", (int)result);
+        EL2GO_DBG_PRINTF(ERROR, "fwual_persist_write_state(IMAGE_PREPARED) failed: %d\n",
+                         (int)result);
         if (fwual_mcuboot_cancel_slot(slot_index) != FWUAL_OK) {
             EL2GO_DBG_PRINTF(ERROR, "fwual_prepare_image: cancel_slot(%u) failed (non-fatal)\n",
                              slot_index);
@@ -742,10 +598,10 @@ __export fwual_result_t fwual_cancel_image(fwual_session_t *session, fwual_image
         }
     }
 
-    result = fwual_nvs_write_state(any_prepared ? FWUAL_UPDATE_STATE_IMAGE_PREPARED :
-                                                  FWUAL_UPDATE_STATE_SESSION_OPEN);
+    result = fwual_persist_write_state(any_prepared ? FWUAL_UPDATE_STATE_IMAGE_PREPARED :
+                                                      FWUAL_UPDATE_STATE_SESSION_OPEN);
     if (result != FWUAL_OK) {
-        EL2GO_DBG_PRINTF(ERROR, "fwual_nvs_write_state failed after cancel: %d\n", (int)result);
+        EL2GO_DBG_PRINTF(ERROR, "fwual_persist_write_state failed after cancel: %d\n", (int)result);
         s_slots[slot->slot_index].in_use = true;
         goto exit;
     }
@@ -932,7 +788,7 @@ __export fwual_result_t fwual_write(fwual_session_t *session, fwual_image_id_t i
         .finalized = slot->finalized,
     };
 
-    if (fwual_nvs_write_progress(&progress) != FWUAL_OK) {
+    if (fwual_persist_write_progress(&progress) != FWUAL_OK) {
         EL2GO_DBG_PRINTF(ERROR, "fwual_write: NVS persist failed (non-fatal)\n");
     }
 
@@ -1005,7 +861,7 @@ __export fwual_result_t fwual_finalize_image(fwual_session_t *session, fwual_ima
         .finalized = slot->finalized,
     };
 
-    if (fwual_nvs_write_progress(&progress) != FWUAL_OK) {
+    if (fwual_persist_write_progress(&progress) != FWUAL_OK) {
         EL2GO_DBG_PRINTF(ERROR, "fwual_finalize_image: NVS persist failed (non-fatal)\n");
     }
 
@@ -1218,7 +1074,7 @@ __export fwual_result_t fwual_verify_image(fwual_session_t *session, fwual_image
     progress.next_expected_offset = slot->next_expected_offset;
     progress.finalized = slot->finalized;
     progress.verified = slot->verified;
-    if (fwual_nvs_write_progress(&progress) != FWUAL_OK) {
+    if (fwual_persist_write_progress(&progress) != FWUAL_OK) {
         EL2GO_DBG_PRINTF(ERROR,
                          "fwual_verify_image: NVS persist failed for image_id=%u (non-fatal)\n",
                          image_id);
@@ -1284,7 +1140,7 @@ __export fwual_result_t fwual_commit_session(fwual_session_t *session)
     }
 
     s_fwual_state.lifecycle_state = FWUAL_STATE_COMMITTED;
-    result = fwual_nvs_write_lifecycle(s_fwual_state.lifecycle_state);
+    result = fwual_persist_write_lifecycle(s_fwual_state.lifecycle_state);
     if (result != FWUAL_OK) {
         EL2GO_DBG_PRINTF(ERROR, "fwual_commit_session: NVS persist failed: %d\n", (int)result);
         goto exit;
@@ -1385,7 +1241,7 @@ __export fwual_result_t fwual_activate(void)
     }
 
     s_fwual_state.lifecycle_state = FWUAL_STATE_REBOOT_REQUIRED;
-    result = fwual_nvs_write_lifecycle(s_fwual_state.lifecycle_state);
+    result = fwual_persist_write_lifecycle(s_fwual_state.lifecycle_state);
     if (result != FWUAL_OK) {
         EL2GO_DBG_PRINTF(ERROR, "fwual_activate: NVS persist failed: %d\n", (int)result);
         goto exit;
@@ -1484,7 +1340,7 @@ __export fwual_result_t fwual_confirm(void)
     }
 
     s_fwual_state.lifecycle_state = FWUAL_STATE_ACTIVE;
-    result = fwual_nvs_write_lifecycle(s_fwual_state.lifecycle_state);
+    result = fwual_persist_write_lifecycle(s_fwual_state.lifecycle_state);
     if (result != FWUAL_OK) {
         EL2GO_DBG_PRINTF(ERROR, "fwual_confirm: NVS persist failed: %d\n", (int)result);
         goto exit;
@@ -1550,7 +1406,7 @@ __export fwual_result_t fwual_rollback(void)
     }
 
     s_fwual_state.lifecycle_state = FWUAL_STATE_ROLLED_BACK;
-    result = fwual_nvs_write_lifecycle(s_fwual_state.lifecycle_state);
+    result = fwual_persist_write_lifecycle(s_fwual_state.lifecycle_state);
     if (result != FWUAL_OK) {
         EL2GO_DBG_PRINTF(ERROR, "fwual_rollback: NVS persist failed: %d\n", (int)result);
         goto exit;
