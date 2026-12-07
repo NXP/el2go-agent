@@ -4,7 +4,7 @@
 
 cmake_minimum_required(VERSION 3.20.0)
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
-project(el2go_fwual_rw61x_rom_unit)
+project(el2go_fwual_rom_dualboot_unit)
 
 add_compile_definitions(ENABLE_TRACE)
 
@@ -13,15 +13,15 @@ set(AGENT ${ZEPHYR_NXP_IOT_AGENT_MODULE_DIR})
 target_sources(app PRIVATE
     ${AGENT}/tests/unit/framework/test_framework.c
     ${AGENT}/tests/unit/framework/test_utils.c
-    ${AGENT}/tests/unit/internal_fwual_rw61x_rom/test_fwual_rw61x_rom.c
+    ${AGENT}/tests/unit/internal_fwual_rom_dualboot/test_fwual_rom_dualboot.c
     # Backend-neutral public contract suite (scenario .public).
     ${AGENT}/tests/unit/public_fwual/test_fwual_public.c
-    ${AGENT}/tests/unit/mock/rw61x_rom_fake.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/ztest_fwual_rw61x_rom_unit_main.c
+    ${AGENT}/tests/unit/mock/rom_dualboot_fake.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ztest_fwual_rom_dualboot_unit_main.c
     ${AGENT}/zephyr/tests/common/ztest_bridge.c
     # RAM fakes of NVS (FWUAL state store), shared with the MCUboot unit tests.
     ${AGENT}/zephyr/tests/el2go_fwual_unit/mocks/fwual_storage_mocks.c
-    # Weak defaults of the public FWUAL API until the RW61x ROM backend exists.
+    # Weak defaults of the public FWUAL API until the ROM dual-image boot backend exists.
     ${AGENT}/libs/fwual/fwual.c
     ${AGENT}/libs/osal/zephyr/alloc.c
     ${AGENT}/libs/osal/zephyr/print.c

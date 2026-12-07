@@ -1,10 +1,10 @@
 # Copyright 2026 NXP
 # SPDX-License-Identifier: Apache-2.0
 
-config FWUAL_RW61X_ROM_ACCEPT_PLAIN_IMAGES
-    bool "Feed plain (unchecked) test images to the RW61x ROM backend"
+config FWUAL_ROM_DUALBOOT_ACCEPT_PLAIN_IMAGES
+    bool "Feed plain (unchecked) test images to the ROM dual-image boot backend"
     help
-      Test-only switch of this test application. The RW61x boot ROM checks
+      Test-only switch of this test application. The boot ROM (e.g. RW61x) checks
       CRC and signed master boot images before booting them; plain images
       (type 0) are not checked. Enable to run the backend-neutral public
       FWUAL contract suites, whose payloads have no MBI header.

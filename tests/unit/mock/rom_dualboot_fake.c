@@ -6,10 +6,10 @@
 
 #include <string.h>
 
-#include "rw61x_rom_fake.h"
+#include "rom_dualboot_fake.h"
 
-#define FAKE_FLASH_SIZE (2UL * RW61X_ROM_FAKE_MAX_IMAGE_OFFSET)
-#define FAKE_PAGES (FAKE_FLASH_SIZE / RW61X_ROM_FAKE_PAGE_SIZE)
+#define FAKE_FLASH_SIZE (2UL * ROM_DUALBOOT_FAKE_MAX_IMAGE_OFFSET)
+#define FAKE_PAGES (FAKE_FLASH_SIZE / ROM_DUALBOOT_FAKE_PAGE_SIZE)
 
 /* Page programming state (fake assumption: a programmed page is not programmed again, a partially
  * written page accepts contiguous writes until flushed). */
@@ -19,6 +19,19 @@ static uint8_t s_flash[FAKE_FLASH_SIZE];
 static uint8_t s_page[FAKE_PAGES];
 static uint32_t s_open_page_next; /* next allowed offset inside the open page */
 static uint32_t s_image_offset;
+/* Default layout of the fake: the RW61x image header (user manual). */
+static const rom_dualboot_layout_t s_default_layout = {
+    .header_size = 0x1000U,
+    .fcb_offset = 0x400U,
+    .fcb_size = 0x200U,
+    .version_offset = 0x600U,
+};
+static rom_dualboot_layout_t s_layout = {
+    .header_size = 0x1000U,
+    .fcb_offset = 0x400U,
+    .fcb_size = 0x200U,
+    .version_offset = 0x600U,
+};
 static uint32_t s_running;
 static bool s_corrupt[2];
 
@@ -35,13 +48,13 @@ static bool s_powered_off;
 static uint32_t s_erase_calls;
 static uint32_t s_bytes_programmed;
 
-static rw61x_rom_fake_sb3_mode_t s_sb3_mode;
+static rom_dualboot_fake_sb3_mode_t s_sb3_mode;
 static bool s_sb3_active;
 static uint32_t s_sb3_received;
 static uint32_t s_sb3_total;
 static uint32_t s_sb3_payload_len;
 static uint32_t s_sb3_pump_calls;
-static uint8_t s_sb3_buf[RW61X_ROM_FAKE_MAX_IMAGE_OFFSET];
+static uint8_t s_sb3_buf[ROM_DUALBOOT_FAKE_MAX_IMAGE_OFFSET];
 
 static uint32_t get_le32(const uint8_t *p)
 {
@@ -70,11 +83,11 @@ static uint32_t image_base(uint32_t index)
 }
 
 /* Program bytes honouring the page rules; consumes the power-cut budget. */
-static rw61x_rom_status_t program(uint32_t offset, const uint8_t *data, uint32_t len)
+static rom_dualboot_status_t program(uint32_t offset, const uint8_t *data, uint32_t len)
 {
     for (uint32_t i = 0U; i < len; i++) {
         uint32_t off = offset + i;
-        uint32_t page = off / RW61X_ROM_FAKE_PAGE_SIZE;
+        uint32_t page = off / ROM_DUALBOOT_FAKE_PAGE_SIZE;
 
         if (s_power_cut_armed) {
             if (s_power_budget == 0U) {
@@ -85,16 +98,16 @@ static rw61x_rom_status_t program(uint32_t offset, const uint8_t *data, uint32_t
             }
         }
         if (s_powered_off) {
-            return RW61X_ROM_ERR_IO;
+            return ROM_DUALBOOT_ERR_IO;
         }
         if (s_page[page] == PAGE_CLOSED) {
-            return RW61X_ROM_ERR_NOT_ERASED;
+            return ROM_DUALBOOT_ERR_NOT_ERASED;
         }
         if ((s_page[page] == PAGE_OPEN) && (off != s_open_page_next)) {
-            return RW61X_ROM_ERR_NOT_ERASED;
+            return ROM_DUALBOOT_ERR_NOT_ERASED;
         }
         if (s_flash[off] != 0xFFU) {
-            return RW61X_ROM_ERR_NOT_ERASED;
+            return ROM_DUALBOOT_ERR_NOT_ERASED;
         }
         /* Only one page can be open at a time: opening a new page closes the previous one. */
         if (s_page[page] == PAGE_ERASED) {
@@ -108,11 +121,11 @@ static rw61x_rom_status_t program(uint32_t offset, const uint8_t *data, uint32_t
         s_flash[off] = data[i];
         s_bytes_programmed++;
         s_open_page_next = off + 1U;
-        if ((s_open_page_next % RW61X_ROM_FAKE_PAGE_SIZE) == 0U) {
+        if ((s_open_page_next % ROM_DUALBOOT_FAKE_PAGE_SIZE) == 0U) {
             s_page[page] = PAGE_CLOSED;
         }
     }
-    return RW61X_ROM_OK;
+    return ROM_DUALBOOT_OK;
 }
 
 static void close_open_page(void)
@@ -124,191 +137,192 @@ static void close_open_page(void)
     }
 }
 
-static rw61x_rom_status_t erase(uint32_t offset, uint32_t len)
+static rom_dualboot_status_t erase(uint32_t offset, uint32_t len)
 {
-    if (((offset % RW61X_ROM_FAKE_SECTOR_SIZE) != 0U) ||
-        ((len % RW61X_ROM_FAKE_SECTOR_SIZE) != 0U) || !range_ok(offset, len)) {
-        return RW61X_ROM_ERR_PARAM;
+    if (((offset % ROM_DUALBOOT_FAKE_SECTOR_SIZE) != 0U) ||
+        ((len % ROM_DUALBOOT_FAKE_SECTOR_SIZE) != 0U) || !range_ok(offset, len)) {
+        return ROM_DUALBOOT_ERR_PARAM;
     }
     if (s_powered_off) {
-        return RW61X_ROM_ERR_IO;
+        return ROM_DUALBOOT_ERR_IO;
     }
     (void)memset(&s_flash[offset], 0xFF, len);
-    (void)memset(&s_page[offset / RW61X_ROM_FAKE_PAGE_SIZE], PAGE_ERASED,
-                 len / RW61X_ROM_FAKE_PAGE_SIZE);
+    (void)memset(&s_page[offset / ROM_DUALBOOT_FAKE_PAGE_SIZE], PAGE_ERASED,
+                 len / ROM_DUALBOOT_FAKE_PAGE_SIZE);
     for (uint32_t i = 0U; i < 2U; i++) {
         uint32_t base = image_base(i);
         if ((offset < (base + s_image_offset)) && ((offset + len) > base)) {
             s_corrupt[i] = false;
         }
     }
-    return RW61X_ROM_OK;
+    return ROM_DUALBOOT_OK;
 }
 
 /* ---- port API ---- */
 
-rw61x_rom_status_t rw61x_rom_port_init(void)
+rom_dualboot_status_t rom_dualboot_port_init(void)
 {
     if (s_fail_init) {
         s_fail_init = false;
-        return RW61X_ROM_ERR_INTERNAL;
+        return ROM_DUALBOOT_ERR_INTERNAL;
     }
-    return RW61X_ROM_OK;
+    return ROM_DUALBOOT_OK;
 }
 
-uint32_t rw61x_rom_port_image_offset(void)
+uint32_t rom_dualboot_port_image_offset(void)
 {
     return s_image_offset;
 }
 
-uint32_t rw61x_rom_port_running_image(void)
+uint32_t rom_dualboot_port_running_image(void)
 {
     return s_running;
 }
 
-rw61x_rom_status_t rw61x_rom_port_erase(uint32_t offset, uint32_t len)
+rom_dualboot_status_t rom_dualboot_port_erase(uint32_t offset, uint32_t len)
 {
     s_erase_calls++;
     if (s_fail_erase) {
         s_fail_erase = false;
-        return RW61X_ROM_ERR_IO;
+        return ROM_DUALBOOT_ERR_IO;
     }
     if (s_fail_erase_nth != 0U) {
         s_fail_erase_nth--;
         if (s_fail_erase_nth == 0U) {
-            return RW61X_ROM_ERR_IO;
+            return ROM_DUALBOOT_ERR_IO;
         }
     }
     return erase(offset, len);
 }
 
-rw61x_rom_status_t rw61x_rom_port_write(uint32_t offset, const uint8_t *data, uint32_t len)
+rom_dualboot_status_t rom_dualboot_port_write(uint32_t offset, const uint8_t *data, uint32_t len)
 {
     if ((data == NULL) || !range_ok(offset, len)) {
-        return RW61X_ROM_ERR_PARAM;
+        return ROM_DUALBOOT_ERR_PARAM;
     }
     if (s_fail_write) {
         s_fail_write = false;
-        return RW61X_ROM_ERR_IO;
+        return ROM_DUALBOOT_ERR_IO;
     }
     return program(offset, data, len);
 }
 
-rw61x_rom_status_t rw61x_rom_port_flush(void)
+rom_dualboot_status_t rom_dualboot_port_flush(void)
 {
     if (s_fail_flush) {
         s_fail_flush = false;
-        return RW61X_ROM_ERR_IO;
+        return ROM_DUALBOOT_ERR_IO;
     }
     if (s_powered_off) {
-        return RW61X_ROM_ERR_IO;
+        return ROM_DUALBOOT_ERR_IO;
     }
     close_open_page();
-    return RW61X_ROM_OK;
+    return ROM_DUALBOOT_OK;
 }
 
-rw61x_rom_status_t rw61x_rom_port_read(uint32_t offset, uint8_t *dst, uint32_t len)
+rom_dualboot_status_t rom_dualboot_port_read(uint32_t offset, uint8_t *dst, uint32_t len)
 {
     if ((dst == NULL) || !range_ok(offset, len)) {
-        return RW61X_ROM_ERR_PARAM;
+        return ROM_DUALBOOT_ERR_PARAM;
     }
     if (s_fail_read) {
         s_fail_read = false;
-        return RW61X_ROM_ERR_IO;
+        return ROM_DUALBOOT_ERR_IO;
     }
     (void)memcpy(dst, &s_flash[offset], len);
-    return RW61X_ROM_OK;
+    return ROM_DUALBOOT_OK;
 }
 
-rw61x_rom_status_t rw61x_rom_port_sb3_init(void)
+rom_dualboot_status_t rom_dualboot_port_sb3_init(void)
 {
     s_sb3_active = true;
     s_sb3_received = 0U;
     s_sb3_total = 0U;
     s_sb3_payload_len = 0U;
-    return RW61X_ROM_OK;
+    return ROM_DUALBOOT_OK;
 }
 
-static rw61x_rom_status_t sb3_execute(void)
+static rom_dualboot_status_t sb3_execute(void)
 {
     uint32_t target = (s_running == 0U) ? s_image_offset : 0U;
-    uint32_t area = RW61X_ROM_IMAGE_HEADER_SIZE + s_sb3_payload_len;
-    rw61x_rom_status_t st;
+    uint32_t area = s_layout.header_size + s_sb3_payload_len;
+    rom_dualboot_status_t st;
 
-    area = ((area + RW61X_ROM_FAKE_SECTOR_SIZE - 1U) / RW61X_ROM_FAKE_SECTOR_SIZE) *
-           RW61X_ROM_FAKE_SECTOR_SIZE;
+    area = ((area + ROM_DUALBOOT_FAKE_SECTOR_SIZE - 1U) / ROM_DUALBOOT_FAKE_SECTOR_SIZE) *
+           ROM_DUALBOOT_FAKE_SECTOR_SIZE;
     st = erase(target, area);
-    if (st == RW61X_ROM_OK) {
-        st = program(target + RW61X_ROM_IMAGE_HEADER_SIZE,
-                     &s_sb3_buf[RW61X_ROM_FAKE_SB3_HEADER_SIZE], s_sb3_payload_len);
+    if (st == ROM_DUALBOOT_OK) {
+        st = program(target + s_layout.header_size, &s_sb3_buf[ROM_DUALBOOT_FAKE_SB3_HEADER_SIZE],
+                     s_sb3_payload_len);
     }
-    if (st == RW61X_ROM_OK) {
+    if (st == ROM_DUALBOOT_OK) {
         close_open_page();
-        st = program(target + RW61X_ROM_FCB_OFFSET,
-                     &s_flash[image_base(s_running) + RW61X_ROM_FCB_OFFSET], RW61X_ROM_FCB_SIZE);
+        st = program(target + s_layout.fcb_offset,
+                     &s_flash[image_base(s_running) + s_layout.fcb_offset], s_layout.fcb_size);
         close_open_page();
     }
     return st;
 }
 
-rw61x_rom_status_t rw61x_rom_port_sb3_pump(const uint8_t *data, uint32_t len)
+rom_dualboot_status_t rom_dualboot_port_sb3_pump(const uint8_t *data, uint32_t len)
 {
     s_sb3_pump_calls++;
     if (!s_sb3_active || (data == NULL)) {
-        return RW61X_ROM_ERR_PARAM;
+        return ROM_DUALBOOT_ERR_PARAM;
     }
     if ((s_sb3_total != 0U) && (s_sb3_received >= s_sb3_total)) {
-        return RW61X_ROM_ERR_PARAM; /* container already complete */
+        return ROM_DUALBOOT_ERR_PARAM; /* container already complete */
     }
     if ((s_sb3_received + len) > sizeof(s_sb3_buf)) {
-        return RW61X_ROM_ERR_PARAM;
+        return ROM_DUALBOOT_ERR_PARAM;
     }
     (void)memcpy(&s_sb3_buf[s_sb3_received], data, len);
     s_sb3_received += len;
-    if (s_sb3_received < RW61X_ROM_FAKE_SB3_HEADER_SIZE) {
-        return RW61X_ROM_MORE_DATA;
+    if (s_sb3_received < ROM_DUALBOOT_FAKE_SB3_HEADER_SIZE) {
+        return ROM_DUALBOOT_MORE_DATA;
     }
-    if (get_le32(s_sb3_buf) != RW61X_ROM_SB3_MAGIC) {
+    if (get_le32(s_sb3_buf) != ROM_DUALBOOT_SB3_MAGIC) {
         s_sb3_active = false;
-        return RW61X_ROM_ERR_SIGNATURE;
+        return ROM_DUALBOOT_ERR_SIGNATURE;
     }
     s_sb3_total = get_le32(&s_sb3_buf[4]);
     s_sb3_payload_len = get_le32(&s_sb3_buf[8]);
-    if ((s_sb3_total < RW61X_ROM_FAKE_SB3_HEADER_SIZE) || (s_sb3_total > sizeof(s_sb3_buf)) ||
-        (s_sb3_payload_len > (s_sb3_total - RW61X_ROM_FAKE_SB3_HEADER_SIZE))) {
+    if ((s_sb3_total < ROM_DUALBOOT_FAKE_SB3_HEADER_SIZE) || (s_sb3_total > sizeof(s_sb3_buf)) ||
+        (s_sb3_payload_len > (s_sb3_total - ROM_DUALBOOT_FAKE_SB3_HEADER_SIZE))) {
         s_sb3_active = false;
-        return RW61X_ROM_ERR_SIGNATURE; /* malformed container */
+        return ROM_DUALBOOT_ERR_SIGNATURE; /* malformed container */
     }
-    if (s_sb3_mode == RW61X_ROM_FAKE_SB3_FAIL_SIGNATURE) {
+    if (s_sb3_mode == ROM_DUALBOOT_FAKE_SB3_FAIL_SIGNATURE) {
         s_sb3_active = false;
-        return RW61X_ROM_ERR_SIGNATURE;
+        return ROM_DUALBOOT_ERR_SIGNATURE;
     }
-    if (s_sb3_mode == RW61X_ROM_FAKE_SB3_FAIL_ROLLBACK) {
+    if (s_sb3_mode == ROM_DUALBOOT_FAKE_SB3_FAIL_ROLLBACK) {
         s_sb3_active = false;
-        return RW61X_ROM_ERR_ROLLBACK;
+        return ROM_DUALBOOT_ERR_ROLLBACK;
     }
     if (s_sb3_received < s_sb3_total) {
-        return RW61X_ROM_MORE_DATA;
+        return ROM_DUALBOOT_MORE_DATA;
     }
     return sb3_execute();
 }
 
-rw61x_rom_status_t rw61x_rom_port_sb3_finalize(void)
+rom_dualboot_status_t rom_dualboot_port_sb3_finalize(void)
 {
     bool complete = s_sb3_active && (s_sb3_total != 0U) && (s_sb3_received >= s_sb3_total);
 
     s_sb3_active = false;
-    return complete ? RW61X_ROM_OK : RW61X_ROM_ERR_INTERNAL;
+    return complete ? ROM_DUALBOOT_OK : ROM_DUALBOOT_ERR_INTERNAL;
 }
 
 /* ---- test controls ---- */
 
-void rw61x_rom_fake_reset(uint32_t image_offset)
+void rom_dualboot_fake_reset(uint32_t image_offset)
 {
     (void)memset(s_flash, 0xFF, sizeof(s_flash));
     (void)memset(s_page, PAGE_ERASED, sizeof(s_page));
     s_open_page_next = 0U;
-    s_image_offset = (image_offset <= RW61X_ROM_FAKE_MAX_IMAGE_OFFSET) ? image_offset : 0U;
+    s_image_offset = (image_offset <= ROM_DUALBOOT_FAKE_MAX_IMAGE_OFFSET) ? image_offset : 0U;
+    s_layout = s_default_layout;
     s_running = 0U;
     s_corrupt[0] = false;
     s_corrupt[1] = false;
@@ -323,50 +337,50 @@ void rw61x_rom_fake_reset(uint32_t image_offset)
     s_powered_off = false;
     s_erase_calls = 0U;
     s_bytes_programmed = 0U;
-    s_sb3_mode = RW61X_ROM_FAKE_SB3_OK;
+    s_sb3_mode = ROM_DUALBOOT_FAKE_SB3_OK;
     s_sb3_active = false;
     s_sb3_pump_calls = 0U;
 }
 
-void rw61x_rom_fake_set_running(uint32_t image_index)
+void rom_dualboot_fake_set_running(uint32_t image_index)
 {
     s_running = (image_index == 0U) ? 0U : 1U;
 }
 
-uint8_t *rw61x_rom_fake_flash(uint32_t offset)
+uint8_t *rom_dualboot_fake_flash(uint32_t offset)
 {
     return (offset < FAKE_FLASH_SIZE) ? &s_flash[offset] : NULL;
 }
 
-uint32_t rw61x_rom_fake_encode_version(uint16_t version)
+uint32_t rom_dualboot_fake_encode_version(uint16_t version)
 {
     return (uint32_t)version | ((uint32_t)(uint16_t)~version << 16);
 }
 
-void rw61x_rom_fake_seed_image(uint32_t image_index, uint32_t version_word, uint32_t mbi_type,
-                               uint32_t body_len)
+void rom_dualboot_fake_seed_image(uint32_t image_index, uint32_t version_word, uint32_t mbi_type,
+                                  uint32_t body_len)
 {
     uint32_t base = image_base(image_index);
     uint8_t *img = &s_flash[base];
 
     (void)erase(base, s_image_offset);
-    for (uint32_t i = 0U; i < RW61X_ROM_FCB_SIZE; i++) {
-        img[RW61X_ROM_FCB_OFFSET + i] = (uint8_t)(0xC0U + (i & 0x0FU));
+    for (uint32_t i = 0U; i < s_layout.fcb_size; i++) {
+        img[s_layout.fcb_offset + i] = (uint8_t)(0xC0U + (i & 0x0FU));
     }
     for (uint32_t i = 0U; i < body_len; i++) {
-        img[RW61X_ROM_IMAGE_HEADER_SIZE + i] = (uint8_t)(i * 7U + image_index);
+        img[s_layout.header_size + i] = (uint8_t)(i * 7U + image_index);
     }
-    if (body_len >= RW61X_ROM_MBI_MIN_SIZE) {
-        put_le32(&img[RW61X_ROM_IMAGE_HEADER_SIZE + RW61X_ROM_MBI_LENGTH_OFFSET], body_len);
-        put_le32(&img[RW61X_ROM_IMAGE_HEADER_SIZE + RW61X_ROM_MBI_TYPE_OFFSET], mbi_type);
+    if (body_len >= ROM_DUALBOOT_MBI_MIN_SIZE) {
+        put_le32(&img[s_layout.header_size + ROM_DUALBOOT_MBI_LENGTH_OFFSET], body_len);
+        put_le32(&img[s_layout.header_size + ROM_DUALBOOT_MBI_TYPE_OFFSET], mbi_type);
     }
-    put_le32(&img[RW61X_ROM_VERSION_OFFSET], version_word);
+    put_le32(&img[s_layout.version_offset], version_word);
     /* Close only pages holding programmed bytes (an erased version page stays writable). */
-    for (uint32_t off = 0U; off < (RW61X_ROM_IMAGE_HEADER_SIZE + body_len);
-         off += RW61X_ROM_FAKE_PAGE_SIZE) {
-        for (uint32_t i = 0U; i < RW61X_ROM_FAKE_PAGE_SIZE; i++) {
+    for (uint32_t off = 0U; off < (s_layout.header_size + body_len);
+         off += ROM_DUALBOOT_FAKE_PAGE_SIZE) {
+        for (uint32_t i = 0U; i < ROM_DUALBOOT_FAKE_PAGE_SIZE; i++) {
             if (img[off + i] != 0xFFU) {
-                s_page[(base + off) / RW61X_ROM_FAKE_PAGE_SIZE] = PAGE_CLOSED;
+                s_page[(base + off) / ROM_DUALBOOT_FAKE_PAGE_SIZE] = PAGE_CLOSED;
                 break;
             }
         }
@@ -374,25 +388,25 @@ void rw61x_rom_fake_seed_image(uint32_t image_index, uint32_t version_word, uint
     s_corrupt[image_index & 1U] = false;
 }
 
-uint32_t rw61x_rom_fake_version_word(uint32_t image_index)
+uint32_t rom_dualboot_fake_version_word(uint32_t image_index)
 {
-    return get_le32(&s_flash[image_base(image_index) + RW61X_ROM_VERSION_OFFSET]);
+    return get_le32(&s_flash[image_base(image_index) + s_layout.version_offset]);
 }
 
-void rw61x_rom_fake_corrupt_image(uint32_t image_index)
+void rom_dualboot_fake_corrupt_image(uint32_t image_index)
 {
     s_corrupt[image_index & 1U] = true;
 }
 
 static bool version_valid(uint32_t w)
 {
-    return (w != RW61X_ROM_VERSION_UNPROGRAMMED) && (((w >> 16) ^ (w & 0xFFFFU)) == 0xFFFFU);
+    return (w != ROM_DUALBOOT_VERSION_UNPROGRAMMED) && (((w >> 16) ^ (w & 0xFFFFU)) == 0xFFFFU);
 }
 
-uint32_t rw61x_rom_fake_boot(void)
+uint32_t rom_dualboot_fake_boot(void)
 {
-    uint32_t w0 = rw61x_rom_fake_version_word(0U);
-    uint32_t w1 = rw61x_rom_fake_version_word(1U);
+    uint32_t w0 = rom_dualboot_fake_version_word(0U);
+    uint32_t w1 = rom_dualboot_fake_version_word(1U);
     bool v0 = version_valid(w0) && !s_corrupt[0];
     bool v1 = version_valid(w1) && !s_corrupt[1];
     uint32_t sel = 0U;
@@ -414,81 +428,81 @@ uint32_t rw61x_rom_fake_boot(void)
     return sel;
 }
 
-void rw61x_rom_fake_fail_next_erase(void)
+void rom_dualboot_fake_fail_next_erase(void)
 {
     s_fail_erase = true;
 }
 
-void rw61x_rom_fake_fail_nth_erase(uint32_t n)
+void rom_dualboot_fake_fail_nth_erase(uint32_t n)
 {
     s_fail_erase_nth = n;
 }
 
-void rw61x_rom_fake_fail_next_write(void)
+void rom_dualboot_fake_fail_next_write(void)
 {
     s_fail_write = true;
 }
 
-void rw61x_rom_fake_fail_next_flush(void)
+void rom_dualboot_fake_fail_next_flush(void)
 {
     s_fail_flush = true;
 }
 
-void rw61x_rom_fake_fail_next_read(void)
+void rom_dualboot_fake_fail_next_read(void)
 {
     s_fail_read = true;
 }
 
-void rw61x_rom_fake_fail_init(void)
+void rom_dualboot_fake_fail_init(void)
 {
     s_fail_init = true;
 }
 
-void rw61x_rom_fake_power_cut_after(uint32_t budget)
+void rom_dualboot_fake_power_cut_after(uint32_t budget)
 {
     s_power_cut_armed = true;
     s_power_budget = budget;
 }
 
-void rw61x_rom_fake_sb3_set_mode(rw61x_rom_fake_sb3_mode_t mode)
+void rom_dualboot_fake_sb3_set_mode(rom_dualboot_fake_sb3_mode_t mode)
 {
     s_sb3_mode = mode;
 }
 
-uint32_t rw61x_rom_fake_sb3_build(uint8_t *buf, uint32_t size, const uint8_t *payload,
-                                  uint32_t payload_len)
+uint32_t rom_dualboot_fake_sb3_build(uint8_t *buf, uint32_t size, const uint8_t *payload,
+                                     uint32_t payload_len)
 {
-    uint32_t total = RW61X_ROM_FAKE_SB3_HEADER_SIZE + payload_len;
+    uint32_t total = ROM_DUALBOOT_FAKE_SB3_HEADER_SIZE + payload_len;
 
     if ((buf == NULL) || (size < total)) {
         return 0U;
     }
-    put_le32(buf, RW61X_ROM_SB3_MAGIC);
+    put_le32(buf, ROM_DUALBOOT_SB3_MAGIC);
     put_le32(&buf[4], total);
     put_le32(&buf[8], payload_len);
     put_le32(&buf[12], 0U);
     if (payload_len > 0U) {
-        (void)memcpy(&buf[RW61X_ROM_FAKE_SB3_HEADER_SIZE], payload, payload_len);
+        (void)memcpy(&buf[ROM_DUALBOOT_FAKE_SB3_HEADER_SIZE], payload, payload_len);
     }
     return total;
 }
 
-uint32_t rw61x_rom_fake_erase_calls(void)
+uint32_t rom_dualboot_fake_erase_calls(void)
 {
     return s_erase_calls;
 }
 
-uint32_t rw61x_rom_fake_bytes_programmed(void)
+uint32_t rom_dualboot_fake_bytes_programmed(void)
 {
     return s_bytes_programmed;
 }
 
-uint32_t rw61x_rom_fake_sb3_pump_calls(void)
+uint32_t rom_dualboot_fake_sb3_pump_calls(void)
 {
     return s_sb3_pump_calls;
 }
 
-bool rw61x_rom_fake_is_erased(uint32_t offset, uint32_t len)
+bool rom_dualboot_fake_is_erased(uint32_t offset, uint32_t len)
 {
     if (!range_ok(offset, len)) {
         return false;
@@ -498,5 +512,22 @@ bool rw61x_rom_fake_is_erased(uint32_t offset, uint32_t len)
             return false;
         }
     }
+    return true;
+}
+
+const rom_dualboot_layout_t *rom_dualboot_port_layout(void)
+{
+    return &s_layout;
+}
+
+bool rom_dualboot_fake_set_layout(const rom_dualboot_layout_t *layout)
+{
+    if ((layout == NULL) || (layout->header_size == 0U) ||
+        ((layout->header_size % ROM_DUALBOOT_FAKE_SECTOR_SIZE) != 0U) ||
+        ((layout->fcb_offset + layout->fcb_size) > layout->header_size) ||
+        ((layout->version_offset + sizeof(uint32_t)) > layout->header_size)) {
+        return false;
+    }
+    s_layout = *layout;
     return true;
 }

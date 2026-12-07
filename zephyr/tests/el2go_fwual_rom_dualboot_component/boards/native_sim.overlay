@@ -3,7 +3,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  *
- * Flash simulator layout for the RW61x ROM backend component test:
+ * Flash simulator layout for the ROM dual-image boot backend component test:
  * two 256 KB image areas (image 1 at +0x40000) emulating the ROM dual-image boot.
  */
 
@@ -34,7 +34,7 @@
 
         dualboot_partition: partition@180000 {
             compatible = "zephyr,mapped-partition";
-            label = "rw61x-dualboot-emulation";
+            label = "rom-dualboot-emulation";
             reg = <0x00180000 DT_SIZE_K(512)>;
         };
     };

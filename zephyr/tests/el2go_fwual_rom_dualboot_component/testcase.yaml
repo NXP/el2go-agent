@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 tests:
-  nxp_iot_agent.el2go_fwual_rw61x_rom_component:
+  nxp_iot_agent.el2go_fwual_rom_dualboot_component:
     tags:
       - el2go
       - ota

@@ -3,8 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 tests:
-  # White-box tests of the RW61x ROM backend against the ROM fake.
-  nxp_iot_agent.el2go_fwual_rw61x_rom_unit:
+  # White-box tests of the ROM dual-image boot backend against the ROM fake.
+  nxp_iot_agent.el2go_fwual_rom_dualboot_unit:
     tags:
       - el2go
       - ota
@@ -14,8 +14,8 @@ tests:
       - native_sim
     timeout: 60
     harness: ztest
-  # Backend-neutral public FWUAL contract suite run against the RW61x ROM backend.
-  nxp_iot_agent.el2go_fwual_rw61x_rom_unit.public:
+  # Backend-neutral public FWUAL contract suite run against the ROM dual-image boot backend.
+  nxp_iot_agent.el2go_fwual_rom_dualboot_unit.public:
     tags:
       - el2go
       - ota
@@ -24,6 +24,6 @@ tests:
     platform_allow:
       - native_sim
     extra_configs:
-      - CONFIG_FWUAL_RW61X_ROM_ACCEPT_PLAIN_IMAGES=y
+      - CONFIG_FWUAL_ROM_DUALBOOT_ACCEPT_PLAIN_IMAGES=y
     timeout: 60
     harness: ztest

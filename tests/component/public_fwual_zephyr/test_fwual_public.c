@@ -15,7 +15,7 @@
  * Drives the real FWUAL backend through the public API over real flash + NVS
  * (CT_CAP_MCUBOOT or CT_CAP_ROM_DUALBOOT). With MCUboot on native_sim the backend
  * runs on the flash simulator with stubbed trailer functions; on rw612 it runs on
- * genuine MCUboot + flash. The RW61x ROM backend runs on a flash-simulator port.
+ * genuine MCUboot + flash. The ROM dual-image boot backend runs on a flash-simulator port.
  * Stops short of activate()+reboot and fault injection, which live in the
  * internal suite.
  *
@@ -95,7 +95,7 @@ static fwual_result_t write_full_image(fwual_session_t *session, const fwual_cap
 
 /**
  * @brief Common test prologue: require a flash-backed FWUAL backend (MCUboot or
- *        RW61x ROM dual-image boot) and (re)initialise the backend.
+ *        ROM dual-image boot) and (re)initialise the backend.
  */
 #define CT_FW_ENTER()                                   \
     do {                                                \

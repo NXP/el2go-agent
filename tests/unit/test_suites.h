@@ -54,11 +54,11 @@ void register_fwual_boot_tests(void);
 void register_fwual_error_tests(void);
 
 /**
- * @brief Register the FWUAL RW61x ROM dual-image backend tests (run against the ROM fake).
+ * @brief Register the FWUAL ROM dual-image boot backend tests (run against the ROM fake).
  *
  * Zephyr native_sim only.
  */
-void register_fwual_rw61x_rom_tests(void);
+void register_fwual_rom_dualboot_tests(void);
 
 /**
  * @brief Register all EL2GO OTA Library tests.
