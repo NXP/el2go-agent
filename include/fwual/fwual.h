@@ -112,7 +112,7 @@ fwual_result_t fwual_close_session(fwual_session_t *session);
  * @param[in] desc Image metadata. Must not be NULL
  *
  * @retval FWUAL_OK upon success
- * @retval FWUAL_ERR_INVALID_PARAM if session or desc is NULL
+ * @retval FWUAL_ERR_INVALID_PARAM if session or desc is NULL, or desc->size is 0
  * @retval FWUAL_ERR_INVALID_STATE if no session is open
  * @retval FWUAL_ERR_NO_SPACE if storage is insufficient
  * @retval FWUAL_ERR_UNSUPPORTED if image_id is unknown to the backend or

@@ -597,6 +597,12 @@ __export fwual_result_t fwual_prepare_image(fwual_session_t *session,
         goto exit;
     }
 
+    /* A zero-size image is never valid: refuse it before a slot is reserved or erased. */
+    if (desc->size == 0U) {
+        result = FWUAL_ERR_INVALID_PARAM;
+        goto exit;
+    }
+
     if (!s_fwual_state.session.active) {
         result = FWUAL_ERR_INVALID_PARAM; /* closed session = invalid param */
         goto exit;

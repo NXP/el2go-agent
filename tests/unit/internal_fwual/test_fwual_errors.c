@@ -630,6 +630,47 @@ cleanup:
 }
 
 /**
+ * @brief prepare_image() rejects a zero-size image without erasing the staging slot.
+ */
+static bool test_fwual_err_prepare_image_zero_size(void *params)
+{
+    bool test_status = true;
+    fwual_image_desc_t desc = { 0 };
+    fwual_session_t *session = NULL;
+    fwual_result_t r = FWUAL_ERR_INTERNAL;
+
+    (void)params;
+
+    fwual_storage_fault_reset();
+
+    r = fwual_init();
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, r, cleanup);
+    r = fwual_open_session(&session);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, r, cleanup);
+
+    /* An armed erase fault that stays pending proves that no erase was attempted. */
+    TEST_ASSERT_GOTO(fwual_storage_fault_arm(FWUAL_STORAGE_FAULT_STAGE_ERASE), cleanup);
+    fwual_test_fill_desc(&desc);
+    desc.size = 0U;
+    r = fwual_prepare_image(session, &desc);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_ERR_INVALID_PARAM, r, cleanup);
+    TEST_ASSERT_GOTO(fwual_storage_fault_pending(), cleanup);
+    fwual_storage_fault_reset();
+
+    fwual_test_fill_desc(&desc);
+    r = fwual_prepare_image(session, &desc);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, r, cleanup);
+    TEST_PRINT_INFO("prepare_image rejected a zero-size image, a valid one succeeded");
+
+cleanup:
+    if (session != NULL) {
+        TEST_ASSERT_EQUAL_CONTINUE(FWUAL_OK, fwual_close_session(session));
+    }
+    fwual_storage_fault_reset();
+    return test_status;
+}
+
+/**
  * @brief verify_image() and commit_session() reject a session pointer that is not the live one.
  */
 static bool test_fwual_err_verify_commit_wrong_session(void *params)
@@ -826,4 +867,5 @@ void register_fwual_error_tests(void)
     TEST_REGISTER_ID("OTA_UT_FW_9.18", test_fwual_err_activate_rollback_cancelled_image);
     TEST_REGISTER_ID("OTA_UT_FW_9.19", test_fwual_err_close_session_state_persist_fault);
     TEST_REGISTER_ID("OTA_UT_FW_9.20", test_fwual_err_nvs_write_unchanged_value);
+    TEST_REGISTER_ID("OTA_UT_FW_9.21", test_fwual_err_prepare_image_zero_size);
 }
