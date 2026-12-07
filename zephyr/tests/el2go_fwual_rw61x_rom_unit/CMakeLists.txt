@@ -37,7 +37,6 @@ zephyr_include_directories(
     ${AGENT}/include
     ${AGENT}/priv
     ${AGENT}/libs/fwual/src
-    ${AGENT}/libs/fwual/rw61x_rom
     ${AGENT}/libs/osal/include
 )
 

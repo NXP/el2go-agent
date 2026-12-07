@@ -1,6 +1,12 @@
 # Copyright 2026 NXP
 # SPDX-License-Identifier: Apache-2.0
 
-source "$(ZEPHYR_NXP_IOT_AGENT_MODULE_DIR)/libs/fwual/rw61x_rom/Kconfig"
+config FWUAL_RW61X_ROM_ACCEPT_PLAIN_IMAGES
+    bool "Feed plain (unchecked) test images to the RW61x ROM backend"
+    help
+      Test-only switch of this test application. The RW61x boot ROM checks
+      CRC and signed master boot images before booting them; plain images
+      (type 0) are not checked. Enable to run the backend-neutral public
+      FWUAL contract suites, whose payloads have no MBI header.
 
 source "Kconfig.zephyr"

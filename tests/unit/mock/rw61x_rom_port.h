@@ -5,11 +5,12 @@
  */
 
 /*
- * Internal port interface of the FWUAL RW61x ROM dual-image backend.
+ * Port interface of the planned FWUAL RW61x ROM dual-image backend, as used by the tests.
  *
- * The backend reaches the boot ROM (IAP and SB3 loader APIs) and the dual-image boot state only
- * through these functions. The Zephyr implementation wraps the hal_nxp ROM API; unit tests link a
- * RAM-backed fake instead. All addresses are physical byte offsets from the start of the FlexSPI
+ * The backend will reach the boot ROM (IAP and SB3 loader APIs) and the dual-image boot state
+ * only through these functions. The unit tests implement them with a RAM-backed fake
+ * (rw61x_rom_fake.c), the component tests with a flash-simulator port. The header moves to the
+ * backend folder together with the backend and its Zephyr port. All addresses are physical byte offsets from the start of the FlexSPI
  * NOR flash (the ROM IAP API does not apply the image-1 remap).
  */
 

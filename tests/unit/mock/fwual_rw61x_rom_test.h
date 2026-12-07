@@ -5,7 +5,8 @@
  */
 
 /*
- * Test hooks of the FWUAL RW61x ROM dual-image backend. Only for unit and component tests.
+ * Test hook of the planned FWUAL RW61x ROM dual-image backend, used by the unit and component
+ * tests. The test applications provide a weak no-op until the backend implements it.
  */
 
 #ifndef FWUAL_RW61X_ROM_TEST_H_
