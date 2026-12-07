@@ -1,0 +1,39 @@
+# Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+choice FWUAL_BACKEND
+    prompt "FWUAL backend"
+    default FWUAL_BACKEND_MCUBOOT if BOOTLOADER_MCUBOOT
+    default FWUAL_BACKEND_NONE
+    help
+      Update mechanism behind the FWUAL API. Exactly one backend is linked;
+      it implements the hooks of libs/fwual/src/fwual_backend.h for the
+      common FWUAL core.
+
+config FWUAL_BACKEND_MCUBOOT
+    bool "MCUboot"
+    depends on BOOTLOADER_MCUBOOT
+    help
+      Images are written to the MCUboot secondary slots and activated with
+      a test swap; fwual_confirm() makes the swap permanent.
+
+config FWUAL_BACKEND_NONE
+    bool "None"
+    help
+      No backend and no FWUAL core: only the weak defaults of fwual.c are
+      linked, every FWUAL call fails with FWUAL_ERR_INTERNAL. Selecting
+      this together with BOOTLOADER_MCUBOOT disables firmware updates
+      through FWUAL.
+
+endchoice
+
+config FWUAL_CORE
+    bool
+    default y if !FWUAL_BACKEND_NONE
+    help
+      Common FWUAL core (public API, session and lifecycle state, hash
+      verification, persisted state). Enabled with every real backend.
+
+if FWUAL_BACKEND_MCUBOOT
+source "${ZEPHYR_NXP_IOT_AGENT_MODULE_DIR}/libs/fwual/mcuboot/Kconfig"
+endif
