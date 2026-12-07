@@ -1,10 +1,11 @@
-# SPDX-License-Identifier: GPL-2.0
+# Copyright 2026 NXP
+#
+# SPDX-License-Identifier: Apache-2.0
 #
 # clang-format configuration file. Intended for clang-format >= 16.
 #
 # For more information, see:
 #
-#   Documentation/dev-tools/clang-format.rst
 #   https://clang.llvm.org/docs/ClangFormat.html
 #   https://clang.llvm.org/docs/ClangFormatStyleOptions.html
 #
