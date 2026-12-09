@@ -66,6 +66,12 @@ static psa_status_t verify_recv_x509_cert(cert_storage_context_t *ctx)
         goto exit;
     }
 
+    psa_status = store_certificate((psa_key_id_t)EL2GO_CSR_CERT_ID, cert_input_buf_imm, cert_size);
+    if (psa_status != PSA_SUCCESS) {
+        LOG(LOG_ERROR, "Storing x.509 certificate in ITS failed!\r\n");
+        goto exit;
+    }
+
 exit:
     LOG(LOG_TRACE, "Returning to main function from verify_recv_x509_cert subroutine.\r\n");
     if (cert_input_buf_imm) {

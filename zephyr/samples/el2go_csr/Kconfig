@@ -1,4 +1,20 @@
 # Copyright 2026 NXP
 # SPDX-License-Identifier: Apache-2.0
 
+config EL2GO_CSR_STORE_CERT_IN_ITS
+    bool "Store validated X509 certificate in ITS"
+    default n
+    help
+      After the X509 certificate passed the challenge-response verification
+      against the on-device key, import it as a persistent PSA raw-data object
+      under EL2GO_CSR_CERT_ID.
+
+config EL2GO_CSR_CERT_ID
+    hex "PSA object ID for the stored X509 certificate"
+    depends on EL2GO_CSR_STORE_CERT_IN_ITS
+    default 0x3021
+    help
+      PSA key ID under which the certificate is stored. The default matches
+      the OTA library default EL2GO_OTA_CLIENT_CERT_OBJECT_ID.
+
 source "Kconfig.zephyr"

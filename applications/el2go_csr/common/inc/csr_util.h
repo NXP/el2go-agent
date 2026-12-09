@@ -28,6 +28,14 @@ extern "C" {
 #define CSR_SUBJECT_NAME "CN=" CSR_SUBJECT_CN ",O=" CSR_SUBJECT_O ",C=" CSR_SUBJECT_C
 #endif
 
+#ifndef EL2GO_CSR_STORE_CERT_IN_ITS
+#define EL2GO_CSR_STORE_CERT_IN_ITS (0)
+#endif
+
+#ifndef EL2GO_CSR_CERT_ID
+#define EL2GO_CSR_CERT_ID (0x3021U)
+#endif
+
 /*! @brief Generate a Certificate Signing Request (CSR) using a PSA key.
  *
  * @param[in]   key_id PSA key identifier to be used for CSR generation.
@@ -57,6 +65,21 @@ psa_status_t verify_certificate(psa_key_id_t key_id, const uint8_t *cert_buf, si
  * @retval PSA_SUCCESS: PSA key attributes filled and key (re)-generated successfully.
 */
 psa_status_t generate_key(psa_key_attributes_t *attr, psa_key_id_t *key_id, bool regeneration_flag);
+
+/*! @brief Store a DER encoded x.509 certificate as a persistent PSA key object.
+ *
+ * The certificate is imported as a PSA_KEY_TYPE_RAW_DATA key with export-only usage
+ * and persistent lifetime, so it is kept in ITS and can be read back by other
+ * applications with psa_export_key() (e.g. the OTA library credential provider).
+ * An existing object with the same ID is replaced.
+ * If EL2GO_CSR_STORE_CERT_IN_ITS is 0, the function does nothing and returns PSA_SUCCESS.
+ *
+ * @param[in] cert_id: PSA key identifier under which the certificate is stored.
+ * @param[in] cert_buf: Pointer to the DER encoded certificate.
+ * @param[in] cert_buf_size: Size of the certificate in bytes.
+ * @retval PSA_SUCCESS: Certificate stored successfully, or storing is disabled.
+*/
+psa_status_t store_certificate(psa_key_id_t cert_id, const uint8_t *cert_buf, size_t cert_buf_size);
 
 #ifdef __cplusplus
 }

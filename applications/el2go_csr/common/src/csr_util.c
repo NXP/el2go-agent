@@ -184,3 +184,49 @@ psa_status_t generate_key(psa_key_attributes_t *attr, psa_key_id_t *key_id, bool
 exit:
     return status;
 }
+
+psa_status_t store_certificate(psa_key_id_t cert_id, const uint8_t *cert_buf, size_t cert_buf_size)
+{
+    psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
+    psa_key_id_t imported_id = PSA_KEY_ID_NULL;
+    psa_status_t status = PSA_ERROR_GENERIC_ERROR;
+
+    if (!EL2GO_CSR_STORE_CERT_IN_ITS) {
+        LOG(LOG_TRACE, "Storing x.509 certificate in ITS is disabled, skipping.\r\n");
+        return PSA_SUCCESS;
+    }
+
+    if (cert_buf == NULL || cert_buf_size == 0U ||
+        !((cert_id >= PSA_KEY_ID_USER_MIN && cert_id <= PSA_KEY_ID_USER_MAX) ||
+          (cert_id >= PSA_KEY_ID_VENDOR_MIN && cert_id <= PSA_KEY_ID_VENDOR_MAX))) {
+        return PSA_ERROR_INVALID_ARGUMENT;
+    }
+
+    psa_set_key_id(&attributes, cert_id);
+    psa_set_key_lifetime(&attributes, PSA_KEY_LIFETIME_PERSISTENT);
+    psa_set_key_type(&attributes, PSA_KEY_TYPE_RAW_DATA);
+    psa_set_key_usage_flags(&attributes, PSA_KEY_USAGE_EXPORT);
+
+    status = psa_import_key(&attributes, cert_buf, cert_buf_size, &imported_id);
+    if (status == PSA_ERROR_ALREADY_EXISTS) {
+        LOG(LOG_TRACE, "Certificate object already exists, replacing it.\r\n");
+        status = psa_destroy_key(cert_id);
+        if (status != PSA_SUCCESS) {
+            LOG(LOG_ERROR, "Destroying existing certificate object failed!\r\n");
+            goto exit;
+        }
+        status = psa_import_key(&attributes, cert_buf, cert_buf_size, &imported_id);
+    }
+
+    if (status != PSA_SUCCESS) {
+        LOG(LOG_ERROR, "Importing certificate as PSA object failed! (%d)\r\n", (int)status);
+        goto exit;
+    }
+
+    LOG(LOG_INFO, "x.509 certificate stored in ITS (ID 0x%08X, %u bytes).\r\n",
+        (unsigned int)cert_id, (unsigned int)cert_buf_size);
+
+exit:
+    psa_reset_key_attributes(&attributes);
+    return status;
+}

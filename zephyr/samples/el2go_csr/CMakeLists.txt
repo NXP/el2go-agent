@@ -23,6 +23,14 @@ target_include_directories(app PRIVATE
     ${ZEPHYR_NXP_IOT_AGENT_MODULE_DIR}/libs/osal/include
 )
 
+# --- Optional: store the validated x.509 certificate in ITS ---
+if(CONFIG_EL2GO_CSR_STORE_CERT_IN_ITS)
+    target_compile_definitions(app PRIVATE
+        EL2GO_CSR_STORE_CERT_IN_ITS=1
+        EL2GO_CSR_CERT_ID=${CONFIG_EL2GO_CSR_CERT_ID}
+    )
+endif()
+
 # --- Zephyr OSAL (always used in a Zephyr build) ---
 target_sources(app PRIVATE
     ${EL2GO_CSR_SOURCES_DIR}/osal/zephyr/src/el2go_csr_osal.c
