@@ -30,6 +30,7 @@ if(CONFIG_BOARD_NATIVE_SIM)
     target_sources(app PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/boards/native_sim/test_backend.c
         ${ZEPHYR_NXP_IOT_AGENT_MODULE_DIR}/libs/fwual/mcuboot/fwual_mcuboot.c
+        ${ZEPHYR_NXP_IOT_AGENT_MODULE_DIR}/libs/fwual/src/fwual_core.c
         ${ZEPHYR_NXP_IOT_AGENT_MODULE_DIR}/libs/fwual/src/osal/zephyr/fwual_persist_zephyr.c
         ${CMAKE_CURRENT_SOURCE_DIR}/boards/native_sim/fwual_mcuboot_stubs.c
         ${CMAKE_CURRENT_SOURCE_DIR}/boards/native_sim/flash_fault_inject.c

@@ -80,6 +80,18 @@ else()
         ${CMAKE_CURRENT_SOURCE_DIR}/src
     )
 
-    # Backend: injects strong overrides into the fwual target.
+    # Common core: the public API on top of the backend hooks (fwual_backend.h).
+    if(CONFIG_BOOTLOADER_MCUBOOT)
+        add_private_sources(fwual
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/fwual_core.c
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/osal/zephyr/fwual_persist_zephyr.c
+        )
+        add_private_directories(fwual
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/osal
+            ${PROJECT_ROOT}/libs/net_crypto
+        )
+    endif()
+
+    # Backend: implements the hooks of fwual_backend.h.
     add_subdirectory(mcuboot)
 endif()
