@@ -31,11 +31,6 @@
 #define MBI_SIGNED_XIP 0x4UL
 #define MBI_CRC_XIP 0x5UL
 
-/* Weak default so the suite links before the backend exists; the backend overrides it. */
-__attribute__((weak)) void fwual_rom_dualboot_test_reset(void)
-{
-}
-
 static uint8_t s_image[BODY_LEN];
 static uint8_t s_sb3[ROM_DUALBOOT_FAKE_SB3_HEADER_SIZE + BODY_LEN];
 static uint8_t s_hash[32U];

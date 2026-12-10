@@ -136,6 +136,20 @@ rom_dualboot_status_t rom_dualboot_port_sb3_finalize(void)
 
 /* ---- test controls (rom_dualboot_ct_port.h) ---- */
 
+uint32_t rom_dualboot_port_version_encode(uint16_t version)
+{
+    return (uint32_t)version | ((uint32_t)(uint16_t)~version << 16);
+}
+
+bool rom_dualboot_port_version_decode(uint32_t word, uint16_t *out_version)
+{
+    if (word == ROM_DUALBOOT_VERSION_UNPROGRAMMED || ((word >> 16) ^ (word & 0xFFFFU)) != 0xFFFFU) {
+        return false;
+    }
+    *out_version = (uint16_t)(word & 0xFFFFU);
+    return true;
+}
+
 uint32_t rom_dualboot_ct_version_word(uint32_t image_index)
 {
     uint32_t w = ROM_DUALBOOT_VERSION_UNPROGRAMMED;

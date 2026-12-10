@@ -16,8 +16,18 @@ target_sources(app PRIVATE
     ${CT_ROOT}/internal_fwual_rom_dualboot_zephyr/test_fwual_rom_dualboot_ct.c
     # Backend-neutral public FWUAL contract suite.
     ${CT_ROOT}/public_fwual_zephyr/test_fwual_public.c
-    # Weak defaults of the public FWUAL API until the ROM dual-image boot backend exists.
+    # Backend under test on top of the FWUAL core, on the flash-simulator port below.
+    # Test builds of fwual_rom_dualboot.c and fwual_core.c (add the RAM state resets).
+    ${AGENT}/tests/unit/mock/fwual_rom_dualboot_test_build.c
+    ${AGENT}/tests/unit/mock/fwual_core_test_build.c
+    ${AGENT}/libs/fwual/src/osal/zephyr/fwual_persist_zephyr.c
     ${AGENT}/libs/fwual/fwual.c
+    # Real SHA-256 + constant-time compare for the core.
+    ${AGENT}/libs/net_crypto/net_crypto.c
+    ${AGENT}/libs/net_crypto/mbedtls/net_crypto_mbedtls_crypto.c
+    ${AGENT}/libs/net_crypto/mbedtls/compat/crypto/mbedtls_compat_crypto_v4.c
+    # No ELS PKC hardware on native_sim; shared with el2go_ota_component.
+    ${AGENT}/zephyr/tests/common/platform_stubs.c
     ${AGENT}/libs/osal/zephyr/alloc.c
     ${AGENT}/libs/osal/zephyr/print.c
     ${AGENT}/libs/osal/zephyr/osal.c
@@ -33,7 +43,15 @@ zephyr_include_directories(
     ${AGENT}/include
     ${AGENT}/priv
     ${AGENT}/libs/fwual/src
+    ${AGENT}/libs/fwual/src/osal
+    ${AGENT}/libs/fwual/rom_dualboot
+    ${AGENT}/libs/fwual/rom_dualboot/port
     ${AGENT}/tests/unit/mock
+    ${AGENT}/tests/common
+    ${AGENT}/libs/net_crypto
+    ${AGENT}/libs/net_crypto/mbedtls
+    ${AGENT}/libs/net_crypto/mbedtls/compat
+    ${AGENT}/libs/platforms
     ${AGENT}/libs/osal/include
 )
 

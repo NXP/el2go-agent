@@ -21,8 +21,14 @@ target_sources(app PRIVATE
     ${AGENT}/zephyr/tests/common/ztest_bridge.c
     # RAM fakes of NVS (FWUAL state store), shared with the MCUboot unit tests.
     ${AGENT}/zephyr/tests/el2go_fwual_unit/mocks/fwual_storage_mocks.c
-    # Weak defaults of the public FWUAL API until the ROM dual-image boot backend exists.
+    # Backend under test on top of the FWUAL core, against the ROM fake and the NVS fakes.
+    # Test builds of fwual_rom_dualboot.c and fwual_core.c (add the RAM state resets).
+    ${AGENT}/tests/unit/mock/fwual_rom_dualboot_test_build.c
+    ${AGENT}/tests/unit/mock/fwual_core_test_build.c
+    ${AGENT}/libs/fwual/src/osal/zephyr/fwual_persist_zephyr.c
     ${AGENT}/libs/fwual/fwual.c
+    # SHA-256 for the core (hash on write, verify), see net_crypto_sha256_psa_shim.c.
+    ${AGENT}/zephyr/tests/el2go_fwual_unit/common/net_crypto_sha256_psa_shim.c
     ${AGENT}/libs/osal/zephyr/alloc.c
     ${AGENT}/libs/osal/zephyr/print.c
     ${AGENT}/libs/osal/zephyr/osal.c
@@ -37,6 +43,11 @@ zephyr_include_directories(
     ${AGENT}/include
     ${AGENT}/priv
     ${AGENT}/libs/fwual/src
+    ${AGENT}/libs/fwual/src/osal
+    ${AGENT}/libs/fwual/rom_dualboot
+    ${AGENT}/libs/fwual/rom_dualboot/port
+    ${AGENT}/libs/net_crypto
+    ${AGENT}/libs/platforms
     ${AGENT}/libs/osal/include
 )
 

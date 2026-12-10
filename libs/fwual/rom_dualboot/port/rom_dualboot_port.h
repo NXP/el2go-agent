@@ -5,12 +5,12 @@
  */
 
 /*
- * Port interface of the planned FWUAL ROM dual-image boot backend, as used by the tests.
+ * Port interface of the FWUAL ROM dual-image boot backend (fwual_rom_dualboot.c).
  *
- * The backend will reach the boot ROM (IAP and SB3 loader APIs) and the dual-image boot state
- * only through these functions. The unit tests implement them with a RAM-backed fake
- * (rom_dualboot_fake.c), the component tests with a flash-simulator port. The header moves to the
- * backend folder together with the backend and its platform ports.
+ * The backend reaches the boot ROM (IAP and SB3 loader APIs) and the dual-image boot state only
+ * through these functions. Each platform implements them in port/<platform>/; the unit tests use
+ * a RAM-backed fake (tests/unit/mock/rom_dualboot_fake.c), the component tests a flash-simulator
+ * port.
  *
  * The interface is platform-neutral: the layout of an image area comes from the port
  * (rom_dualboot_port_layout()), RW61x is the first platform. All addresses are physical byte
@@ -21,6 +21,7 @@
 #ifndef ROM_DUALBOOT_PORT_H_
 #define ROM_DUALBOOT_PORT_H_
 
+#include <stdbool.h>
 #include <stdint.h>
 
 /* Value of an unprogrammed (erased) version word. */
@@ -88,5 +89,12 @@ rom_dualboot_status_t rom_dualboot_port_sb3_pump(const uint8_t *data, uint32_t l
 
 /* Finish SB3 processing after the last part has been fed. */
 rom_dualboot_status_t rom_dualboot_port_sb3_finalize(void);
+
+/* Encode an image version as the ROM version word (RW61x: low 16 bits version, high 16 bits its
+ * inverse). */
+uint32_t rom_dualboot_port_version_encode(uint16_t version);
+
+/* Decode a ROM version word. Returns false for an unprogrammed or invalid word. */
+bool rom_dualboot_port_version_decode(uint32_t word, uint16_t *out_version);
 
 #endif /* ROM_DUALBOOT_PORT_H_ */

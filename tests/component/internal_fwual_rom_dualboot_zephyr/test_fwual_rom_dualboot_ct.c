@@ -91,18 +91,25 @@ static fwual_result_t ct_write_all(fwual_session_t *s)
     return r;
 }
 
-/* Full session up to (optionally) activate. */
+/* Run prepare .. commit; the session stays open in *s (activate must run before close). */
+static fwual_result_t ct_commit(fwual_session_t **s)
+{
+    fwual_image_desc_t d = ct_desc();
+    fwual_result_t r = fwual_open_session(s);
+
+    r = (r == FWUAL_OK) ? fwual_prepare_image(*s, &d) : r;
+    r = (r == FWUAL_OK) ? ct_write_all(*s) : r;
+    r = (r == FWUAL_OK) ? fwual_finalize_image(*s, 0U) : r;
+    r = (r == FWUAL_OK) ? fwual_verify_image(*s, 0U) : r;
+    return (r == FWUAL_OK) ? fwual_commit_session(*s) : r;
+}
+
+/* Full session up to (optionally) activate; closes the session. */
 static fwual_result_t ct_update(bool activate)
 {
     fwual_session_t *s = NULL;
-    fwual_image_desc_t d = ct_desc();
-    fwual_result_t r = fwual_open_session(&s);
+    fwual_result_t r = ct_commit(&s);
 
-    r = (r == FWUAL_OK) ? fwual_prepare_image(s, &d) : r;
-    r = (r == FWUAL_OK) ? ct_write_all(s) : r;
-    r = (r == FWUAL_OK) ? fwual_finalize_image(s, 0U) : r;
-    r = (r == FWUAL_OK) ? fwual_verify_image(s, 0U) : r;
-    r = (r == FWUAL_OK) ? fwual_commit_session(s) : r;
     if (activate) {
         r = (r == FWUAL_OK) ? fwual_activate() : r;
     }
@@ -149,9 +156,11 @@ static test_result_t test_fwr_port_selftest(void)
 /* Full MBI update: image at other + 0x1000, FCB copied, version word written at activate. */
 static test_result_t test_fwr_full_update_layout(void)
 {
+    fwual_session_t *s = NULL;
+
     CT_FWR_ENTER(1U);
     TEST_ASSERT(build_img(CT_MBI_CRC, 0x11U));
-    TEST_ASSERT_EQ(FWUAL_OK, ct_update(false));
+    TEST_ASSERT_EQ(FWUAL_OK, ct_commit(&s));
     TEST_ASSERT_EQ(ROM_DUALBOOT_VERSION_UNPROGRAMMED, rom_dualboot_ct_version_word(1U));
     TEST_ASSERT_EQ(ROM_DUALBOOT_OK,
                    rom_dualboot_port_read(ROM_DUALBOOT_CT_IMAGE_OFFSET +
@@ -174,6 +183,7 @@ static test_result_t test_fwr_full_update_layout(void)
     }
     TEST_ASSERT_EQ(FWUAL_OK, fwual_activate());
     TEST_ASSERT_EQ(0xFFFD0002UL, rom_dualboot_ct_version_word(1U));
+    (void)fwual_close_session(s);
     return TEST_PASS;
 }
 
