@@ -48,6 +48,13 @@ typedef enum {
     FWUAL_NVS_KEY_LIFECYCLE,      /**< fwual_state_t -- full device lifecycle state (IOTDL-2822) */
 } fwual_nvs_key_t;
 
+/* Persisted keys reserved for the selected backend (fwual_persist_backend_read/write()); on-flash
+ * ABI like fwual_nvs_key_t. */
+#define FWUAL_NVS_KEY_BACKEND_BASE 16U
+#define FWUAL_NVS_KEY_BACKEND_COUNT 16U
+
+struct net_crypto_sha256_ctx;
+
 /**
  * @brief Minimal write-progress record persisted to NVS after each chunk.
  *
@@ -76,6 +83,9 @@ typedef struct fwual_image_slot_t {
     uint32_t slot_index;       /**< Backend-assigned slot index. */
     uint64_t bytes_written;    /**< Total bytes written so far. */
     uint64_t next_expected_offset; /**< Next expected write offset (sequential enforcement). */
+    struct net_crypto_sha256_ctx *write_hash; /**< Hash of the written data, if hashed on write. */
+    uint8_t write_digest[32];                 /**< Result of write_hash after finalize. */
+    bool write_digest_valid;                  /**< True if write_digest holds the hash. */
 } fwual_image_slot_t;
 
 /**

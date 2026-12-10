@@ -55,6 +55,15 @@ fwual_result_t fwual_backend_finalize(uint32_t slot, uint64_t expected_size);
 /* Read len bytes at offset of the image in slot (used for hash verification). */
 fwual_result_t fwual_backend_read(uint32_t slot, uint64_t offset, uint8_t *buf, size_t len);
 
+/* True if the core shall hash the data passed to fwual_write() for every image, because an image
+ * may not be readable back after it is written (see fwual_backend_read_back_supported()). */
+bool fwual_backend_hash_on_write(void);
+
+/* True if the image in slot can be read back with fwual_backend_read() for hash verification.
+ * Otherwise the core compares the hash computed on write (requires fwual_backend_hash_on_write()).
+ * Called after finalize. */
+bool fwual_backend_read_back_supported(uint32_t slot);
+
 /* Backend-specific check of a written image after the hash matched. */
 fwual_result_t fwual_backend_verify_platform(uint32_t slot);
 
@@ -66,6 +75,11 @@ fwual_result_t fwual_backend_confirm(void);
 
 /* Discard the image prepared in slot. */
 fwual_result_t fwual_backend_rollback_slot(uint32_t slot);
+
+/* fwual_rollback() without session images (after a reboot): may the running images be abandoned
+ * in lifecycle state? FWUAL_OK to proceed (the core then persists ROLLED_BACK); an error is
+ * returned to the caller unchanged (e.g. FWUAL_ERR_UNSUPPORTED). */
+fwual_result_t fwual_backend_rollback_running(fwual_state_t state);
 
 /* Report the installed images (see fwual_list_installed()); arguments are checked by the core. */
 fwual_result_t fwual_backend_list_installed(fwual_installed_image_t *list, size_t *in_out_count);

@@ -39,6 +39,21 @@ typedef struct {
 
 static fwual_internal_state_t s_fwual_state;
 
+/* Release the write hash of slot (if any); the digest becomes invalid. */
+static void release_write_hash(fwual_image_slot_t *slot)
+{
+    net_crypto_sha256_abort(&slot->write_hash);
+    slot->write_digest_valid = false;
+}
+
+/* Release the write hashes of all images of the session. */
+static void release_session_write_hashes(void)
+{
+    for (size_t i = 0U; i < s_fwual_state.session.image_count; i++) {
+        release_write_hash(&s_fwual_state.session.images[i]);
+    }
+}
+
 __export fwual_result_t fwual_init(void)
 {
     fwual_result_t result = FWUAL_ERR_INTERNAL;
@@ -221,6 +236,7 @@ __export fwual_result_t fwual_close_session(fwual_session_t *session)
         }
     }
 
+    release_session_write_hashes();
     memset(&s_fwual_state.session, 0, sizeof(s_fwual_state.session));
     s_fwual_state.update_state = FWUAL_UPDATE_STATE_IDLE;
 
@@ -240,6 +256,7 @@ __export fwual_result_t fwual_prepare_image(fwual_session_t *session,
     uint32_t slot_index = 0U;
     fwual_result_t result = FWUAL_ERR_INTERNAL;
     fwual_image_slot_t *new_slot = NULL;
+    net_crypto_sha256_ctx_t *write_hash = NULL;
     bool has_free = false;
 
     EL2GO_DBG_TRACE_API_CALL;
@@ -288,6 +305,15 @@ __export fwual_result_t fwual_prepare_image(fwual_session_t *session,
         }
     }
 
+    /* Start the write hash before the backend erases anything, so a failure costs nothing. */
+    if (fwual_backend_hash_on_write()) {
+        if (net_crypto_sha256_start(&write_hash) != EL2GO_STATUS_SUCCESS) {
+            EL2GO_DBG_PRINTF(ERROR, "fwual_prepare_image: write hash start failed\n");
+            result = FWUAL_ERR_INTERNAL;
+            goto exit;
+        }
+    }
+
     result = fwual_backend_prepare_slot(desc, &slot_index);
     if (result != FWUAL_OK) {
         goto exit;
@@ -329,6 +355,9 @@ __export fwual_result_t fwual_prepare_image(fwual_session_t *session,
     new_slot->bytes_written = 0U;
     new_slot->next_expected_offset = 0U;
     new_slot->slot_index = slot_index;
+    new_slot->write_hash = write_hash;
+    new_slot->write_digest_valid = false;
+    write_hash = NULL; /* owned by the slot now */
 
     /* image_count was already incremented above in the new-slot path.
      * For the reuse-cancelled-slot path image_count stays the same. */
@@ -340,6 +369,7 @@ __export fwual_result_t fwual_prepare_image(fwual_session_t *session,
     result = FWUAL_OK;
 
 exit:
+    net_crypto_sha256_abort(&write_hash); /* no-op once the slot owns it */
     return result;
 }
 
@@ -404,6 +434,7 @@ __export fwual_result_t fwual_cancel_image(fwual_session_t *session, fwual_image
     }
 
     slot->cancelled = true;
+    release_write_hash(slot);
     s_fwual_state.update_state = any_prepared ? FWUAL_UPDATE_STATE_IMAGE_PREPARED :
                                                 FWUAL_UPDATE_STATE_SESSION_OPEN;
 
@@ -494,6 +525,14 @@ __export fwual_result_t fwual_write(fwual_session_t *session, fwual_image_id_t i
         goto exit;
     }
 
+    /* 7a. Hash the written data. A hash failure does not undo the write: the hash is dropped and
+     * fwual_verify_image() reports FWUAL_ERR_INTERNAL for this image. */
+    if (slot->write_hash != NULL &&
+        net_crypto_sha256_update(slot->write_hash, data, len) != EL2GO_STATUS_SUCCESS) {
+        EL2GO_DBG_PRINTF(ERROR, "fwual_write: write hash update failed, image_id=%u\n", image_id);
+        release_write_hash(slot);
+    }
+
     /* 8. Update progress */
     slot->bytes_written += (uint64_t)len;
     slot->next_expected_offset = offset + (uint64_t)len;
@@ -566,6 +605,16 @@ __export fwual_result_t fwual_finalize_image(fwual_session_t *session, fwual_ima
     result = fwual_backend_finalize(slot->slot_index, slot->desc.size);
     if (result != FWUAL_OK) {
         goto exit;
+    }
+
+    /* 5a. Close the write hash; finish releases it in every case. */
+    if (slot->write_hash != NULL) {
+        slot->write_digest_valid =
+            (net_crypto_sha256_finish(&slot->write_hash, slot->write_digest) ==
+             EL2GO_STATUS_SUCCESS);
+        if (!slot->write_digest_valid) {
+            EL2GO_DBG_PRINTF(ERROR, "fwual_finalize_image: write hash finish failed\n");
+        }
     }
 
     /* 6. Mark finalized */
@@ -685,8 +734,9 @@ __export fwual_result_t fwual_verify_image(fwual_session_t *session, fwual_image
         goto exit;
     }
 
-    /* 8. Compute SHA-256 by streaming from flash */
-    {
+    /* 8. Compute SHA-256 by streaming from flash, or take the hash computed on write if the
+     * backend cannot read this image back (e.g. a container consumed by a boot ROM). */
+    if (fwual_backend_read_back_supported(slot->slot_index)) {
         fwual_sha_fetch_ctx_t cb_ctx = {
             .slot_index = slot->slot_index,
             .offset = 0U,
@@ -700,6 +750,12 @@ __export fwual_result_t fwual_verify_image(fwual_session_t *session, fwual_image
             result = FWUAL_ERR_INTERNAL;
             goto exit;
         }
+    } else if (slot->write_digest_valid) {
+        memcpy(computed_hash, slot->write_digest, sizeof(computed_hash));
+    } else {
+        EL2GO_DBG_PRINTF(ERROR, "fwual_verify_image: no write hash for image_id=%u\n", image_id);
+        result = FWUAL_ERR_INTERNAL;
+        goto exit;
     }
 
     /* 9. Constant-time hash comparison */
@@ -1009,13 +1065,17 @@ __export fwual_result_t fwual_rollback(void)
      *
      * Post-reboot path: if there is no active session (image_count == 0),
      * the device is in WAITING_CONFIRM and the caller just wants to abandon
-     * the new firmware. The backend reverts at the next reboot (MCUboot test
-     * swap) -- nothing to do here.
+     * the new firmware; the backend decides (fwual_backend_rollback_running()).
      */
     image_count = s_fwual_state.session.image_count;
     if (image_count == 0U) {
-        EL2GO_DBG_PRINTF(INFO, "fwual_rollback: no session images -- the backend "
-                               "reverts at the next reboot.\n");
+        /* Post-reboot: the backend decides whether the running images can be abandoned (e.g.
+         * MCUboot reverts an unconfirmed test swap at the next reboot). */
+        result = fwual_backend_rollback_running(s_fwual_state.lifecycle_state);
+        if (result != FWUAL_OK) {
+            EL2GO_DBG_PRINTF(ERROR, "fwual_rollback: refused by the backend: %d\n", (int)result);
+            goto exit;
+        }
     }
 
     for (i = 0U; i < image_count; i++) {

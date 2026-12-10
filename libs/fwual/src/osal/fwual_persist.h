@@ -41,4 +41,13 @@ fwual_result_t fwual_persist_write_lifecycle(fwual_state_t state);
  * fwual_persist_write_state(). */
 fwual_result_t fwual_persist_write_progress(const fwual_write_progress_t *progress);
 
+/* Read backend record index (< FWUAL_NVS_KEY_BACKEND_COUNT) into buf, exactly len bytes.
+ * *out_found = false (and FWUAL_OK) if the record was never stored. FWUAL_ERR_INVALID_PARAM for a
+ * bad index or NULL pointer; FWUAL_ERR_INTERNAL on a read failure or a record of another size. */
+fwual_result_t fwual_persist_backend_read(uint32_t index, void *buf, size_t len, bool *out_found);
+
+/* Store backend record index (< FWUAL_NVS_KEY_BACKEND_COUNT). Same results as
+ * fwual_persist_write_state(); FWUAL_ERR_INVALID_PARAM for a bad index or NULL data. */
+fwual_result_t fwual_persist_backend_write(uint32_t index, const void *data, size_t len);
+
 #endif /* FWUAL_PERSIST_H_ */

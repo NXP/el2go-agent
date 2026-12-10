@@ -488,3 +488,22 @@ fwual_result_t fwual_backend_list_installed(fwual_installed_image_t *list, size_
 
     return FWUAL_OK;
 }
+
+bool fwual_backend_hash_on_write(void)
+{
+    /* Every slot can be read back: the core hashes the written image from flash. */
+    return false;
+}
+
+bool fwual_backend_read_back_supported(uint32_t slot)
+{
+    (void)slot;
+    return true;
+}
+
+fwual_result_t fwual_backend_rollback_running(fwual_state_t state)
+{
+    (void)state;
+    /* An unconfirmed test swap is reverted by MCUboot at the next reboot. */
+    return FWUAL_OK;
+}

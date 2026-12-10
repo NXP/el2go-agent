@@ -41,7 +41,7 @@ static bool s_fail_next_boot_header;
 static bool s_boot_upgrade_pending;
 
 /* Fixed-size key/value store, ids 0..NVS_MAX_KEYS-1. */
-#define NVS_MAX_KEYS 8U
+#define NVS_MAX_KEYS 32U /* FWUAL keys 0..2 and the backend range 16..31 */
 #define NVS_MAX_VALUE_SIZE 64U
 
 typedef struct {

@@ -172,3 +172,57 @@ fwual_result_t fwual_persist_write_lifecycle(fwual_state_t state)
 exit:
     return result;
 }
+
+fwual_result_t fwual_persist_backend_read(uint32_t index, void *buf, size_t len, bool *out_found)
+{
+    ssize_t rc = 0;
+
+    EL2GO_DBG_TRACE_FUNCTION_CALL;
+
+    if (index >= FWUAL_NVS_KEY_BACKEND_COUNT || buf == NULL || len == 0U || out_found == NULL) {
+        return FWUAL_ERR_INVALID_PARAM;
+    }
+    *out_found = false;
+
+    rc = nvs_read(&s_nvs_fs, (uint16_t)(FWUAL_NVS_KEY_BACKEND_BASE + index), buf, len);
+    if (rc == -ENOENT) {
+        return FWUAL_OK;
+    }
+    if (rc < 0) {
+        EL2GO_DBG_PRINTF(ERROR, "nvs_read backend record %u failed: %d\n", index, (int)rc);
+        return FWUAL_ERR_INTERNAL;
+    }
+    /* nvs_read() returns the stored length; a record of another size is not ours. */
+    if (rc != (ssize_t)len) {
+        EL2GO_DBG_PRINTF(ERROR, "backend record %u has %d bytes, expected %zu\n", index, (int)rc,
+                         len);
+        return FWUAL_ERR_INTERNAL;
+    }
+
+    *out_found = true;
+    return FWUAL_OK;
+}
+
+fwual_result_t fwual_persist_backend_write(uint32_t index, const void *data, size_t len)
+{
+    ssize_t rc = 0;
+
+    EL2GO_DBG_TRACE_FUNCTION_CALL;
+
+    if (index >= FWUAL_NVS_KEY_BACKEND_COUNT || data == NULL || len == 0U) {
+        return FWUAL_ERR_INVALID_PARAM;
+    }
+
+    rc = nvs_write(&s_nvs_fs, (uint16_t)(FWUAL_NVS_KEY_BACKEND_BASE + index), data, len);
+    if (rc < 0) {
+        EL2GO_DBG_PRINTF(ERROR, "nvs_write backend record %u failed: %d\n", index, (int)rc);
+        return FWUAL_ERR_INTERNAL;
+    }
+    /* rc == 0 means the value was already stored unchanged -- treat as success. */
+    if (rc > 0 && rc != (ssize_t)len) {
+        EL2GO_DBG_PRINTF(ERROR, "nvs_write backend record %u partial write: %d of %zu\n", index,
+                         (int)rc, len);
+        return FWUAL_ERR_INTERNAL;
+    }
+    return FWUAL_OK;
+}
