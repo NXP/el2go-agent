@@ -8,7 +8,7 @@
 /*
  * Pure-crypto subset of the mbedTLS net_crypto backend.
  *
- * Contains: SHA-256 (one-shot and streaming), certificate public-key
+ * Contains: SHA-256 (one-shot, streaming and incremental), certificate public-key
  *           extraction, self-signed certificate generation, constant-time
  *           memory comparison, and CN extraction from DER certificates.
  *
@@ -124,6 +124,89 @@ el2go_status_t net_crypto_sha256(const uint8_t *data, size_t data_len, uint8_t *
 exit:
     EL2GO_DBG_PRINTF(VERBOSE, "%s returned %d\n", __func__, status);
     return status;
+}
+
+/* Incremental SHA-256 context; the compat context hides the mbedTLS version. */
+struct net_crypto_sha256_ctx {
+    mbedtls_compat_sha256_context sha_ctx; /* running SHA-256 state */
+};
+
+el2go_status_t net_crypto_sha256_start(net_crypto_sha256_ctx_t **ctx)
+{
+    net_crypto_sha256_ctx_t *new_ctx = NULL;
+    int ret = 0;
+
+    if (ctx == NULL) {
+        return EL2GO_STATUS_INVALID_PARAMETER;
+    }
+    *ctx = NULL;
+
+    new_ctx = osal_calloc(1U, sizeof(*new_ctx));
+    if (new_ctx == NULL) {
+        return EL2GO_STATUS_ALLOCATION_ERROR;
+    }
+
+    mbedtls_compat_sha256_init(&new_ctx->sha_ctx);
+    ret = mbedtls_compat_sha256_starts(&new_ctx->sha_ctx);
+    if (ret != 0) {
+        EL2GO_DBG_PRINTF(ERROR, "SHA-256 start failed: -0x%04x\n", -ret);
+        mbedtls_compat_sha256_free(&new_ctx->sha_ctx);
+        osal_free(new_ctx);
+        return EL2GO_STATUS_NET_CRYPTO_SHA_ERROR;
+    }
+
+    *ctx = new_ctx;
+    return EL2GO_STATUS_SUCCESS;
+}
+
+el2go_status_t net_crypto_sha256_update(net_crypto_sha256_ctx_t *ctx, const uint8_t *data,
+                                        size_t data_len)
+{
+    int ret = 0;
+
+    if (ctx == NULL || (data == NULL && data_len != 0U)) {
+        return EL2GO_STATUS_INVALID_PARAMETER;
+    }
+    if (data_len == 0U) {
+        return EL2GO_STATUS_SUCCESS;
+    }
+
+    ret = mbedtls_compat_sha256_update(&ctx->sha_ctx, data, data_len);
+    if (ret != 0) {
+        EL2GO_DBG_PRINTF(ERROR, "SHA-256 update failed: -0x%04x\n", -ret);
+        return EL2GO_STATUS_NET_CRYPTO_SHA_ERROR;
+    }
+    return EL2GO_STATUS_SUCCESS;
+}
+
+el2go_status_t net_crypto_sha256_finish(net_crypto_sha256_ctx_t **ctx, uint8_t *hash_out)
+{
+    el2go_status_t status = EL2GO_STATUS_SUCCESS;
+    int ret = 0;
+
+    if (ctx == NULL || *ctx == NULL || hash_out == NULL) {
+        return EL2GO_STATUS_INVALID_PARAMETER;
+    }
+
+    ret = mbedtls_compat_sha256_finish(&(*ctx)->sha_ctx, hash_out);
+    if (ret != 0) {
+        EL2GO_DBG_PRINTF(ERROR, "SHA-256 finish failed: -0x%04x\n", -ret);
+        status = EL2GO_STATUS_NET_CRYPTO_SHA_ERROR;
+    }
+
+    net_crypto_sha256_abort(ctx);
+    return status;
+}
+
+void net_crypto_sha256_abort(net_crypto_sha256_ctx_t **ctx)
+{
+    if (ctx == NULL || *ctx == NULL) {
+        return;
+    }
+
+    mbedtls_compat_sha256_free(&(*ctx)->sha_ctx);
+    osal_free(*ctx);
+    *ctx = NULL;
 }
 
 el2go_status_t net_crypto_cert_get_pubkey(const uint8_t *cert_der, size_t cert_der_len,

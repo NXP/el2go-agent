@@ -89,3 +89,9 @@ ZTEST(el2go_ota_unit, test_ota_lib_core)
     zassert_ok(el2go_run_suite(register_ota_lib_core_tests),
                "OTA lib core (el2go_ota_lib.c) unit suite reported failures");
 }
+
+ZTEST(el2go_ota_unit, test_net_crypto_sha256)
+{
+    zassert_ok(el2go_run_suite(register_net_crypto_sha256_tests),
+               "net_crypto incremental SHA-256 unit suite reported failures");
+}

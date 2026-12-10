@@ -19,6 +19,7 @@
 #include "test_framework.h"
 #include "test_utils.h"
 #include "test_osal.h"
+#include "test_suites.h"
 
 /** @defgroup test_net_crypto_internal Internal Net Crypto Tests
  * @brief Unit tests for the internal net_crypto module.
@@ -770,6 +771,8 @@ void register_net_crypto_tests(void)
     TEST_REGISTER(test_net_crypto_el2go_connection);
     TEST_REGISTER(test_net_crypto_connect_wrong_client_cert);
     TEST_REGISTER(test_net_crypto_connect_missing_client_cert);
+
+    register_net_crypto_sha256_tests();
 }
 
 /** @} */ /* end of test_net_crypto_internal */

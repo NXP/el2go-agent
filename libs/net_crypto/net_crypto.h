@@ -307,6 +307,63 @@ el2go_status_t net_crypto_cert_get_dn(const uint8_t *cert_der, size_t cert_der_l
  */
 el2go_status_t net_crypto_sha256(const uint8_t *data, size_t data_len, uint8_t *hash_out);
 
+/** @brief Opaque incremental SHA-256 context (see net_crypto_sha256_start()). */
+typedef struct net_crypto_sha256_ctx net_crypto_sha256_ctx_t;
+
+/**
+ * @brief Start an incremental SHA-256 calculation.
+ *
+ * Allocates an context that is fed with net_crypto_sha256_update() and released by
+ * net_crypto_sha256_finish() or net_crypto_sha256_abort().
+ *
+ * @param[out] ctx New context; NULL on failure.
+ *
+ * @retval EL2GO_STATUS_SUCCESS              Context started.
+ * @retval EL2GO_STATUS_INVALID_PARAMETER    @p ctx is NULL.
+ * @retval EL2GO_STATUS_ALLOCATION_ERROR     No memory for the context.
+ * @retval EL2GO_STATUS_NET_CRYPTO_SHA_ERROR The crypto library failed to start the hash.
+ */
+el2go_status_t net_crypto_sha256_start(net_crypto_sha256_ctx_t **ctx);
+
+/**
+ * @brief Add data to an incremental SHA-256 calculation.
+ *
+ * @param[in] ctx       Context from net_crypto_sha256_start().
+ * @param[in] data     Input data; may be NULL when @p data_len is 0.
+ * @param[in] data_len Length of @p data in bytes.
+ *
+ * @retval EL2GO_STATUS_SUCCESS              Data added.
+ * @retval EL2GO_STATUS_INVALID_PARAMETER    @p ctx is NULL, or @p data is NULL with a non-zero
+ *                                           @p data_len.
+ * @retval EL2GO_STATUS_NET_CRYPTO_SHA_ERROR The crypto library failed; the context can only be
+ *                                           aborted.
+ */
+el2go_status_t net_crypto_sha256_update(net_crypto_sha256_ctx_t *ctx, const uint8_t *data,
+                                        size_t data_len);
+
+/**
+ * @brief Finish an incremental SHA-256 calculation and release the context.
+ *
+ * The context is released in every case except an invalid parameter; @p *ctx is set to NULL.
+ *
+ * @param[in,out] ctx       Context from net_crypto_sha256_start().
+ * @param[out]    hash_out Output buffer for the hash (at least 32 bytes).
+ *
+ * @retval EL2GO_STATUS_SUCCESS              Hash written to @p hash_out.
+ * @retval EL2GO_STATUS_INVALID_PARAMETER    @p ctx, @p *ctx or @p hash_out is NULL (nothing released).
+ * @retval EL2GO_STATUS_NET_CRYPTO_SHA_ERROR The crypto library failed; no hash was written.
+ */
+el2go_status_t net_crypto_sha256_finish(net_crypto_sha256_ctx_t **ctx, uint8_t *hash_out);
+
+/**
+ * @brief Release an incremental SHA-256 context without a result.
+ *
+ * Safe to call with @p ctx or @p *ctx NULL; @p *ctx is set to NULL.
+ *
+ * @param[in,out] ctx Context from net_crypto_sha256_start().
+ */
+void net_crypto_sha256_abort(net_crypto_sha256_ctx_t **ctx);
+
 /**
  * @brief Constant-time memory comparison (no early exit).
  *

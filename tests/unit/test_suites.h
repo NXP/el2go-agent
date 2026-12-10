@@ -98,6 +98,12 @@ void register_ota_agent_advanced_internal_tests(void);
 void register_net_crypto_tests(void);
 
 /**
+ * @brief Register the incremental SHA-256 tests of net_crypto (also run by
+ *        register_net_crypto_tests()).
+ */
+void register_net_crypto_sha256_tests(void);
+
+/**
  * @brief Register all keystore tests.
  */
 void register_keystore_tests(void);

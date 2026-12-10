@@ -25,6 +25,8 @@ target_sources(app PRIVATE
     ${ZEPHYR_NXP_IOT_AGENT_MODULE_DIR}/tests/unit/internal_ota_lib/test_el2go_ota_tls.c
     ${ZEPHYR_NXP_IOT_AGENT_MODULE_DIR}/tests/unit/internal_ota_lib/test_el2go_ota_cred_psa.c
     ${ZEPHYR_NXP_IOT_AGENT_MODULE_DIR}/tests/unit/internal_ota_lib/test_el2go_ota_lib_core.c
+    # Incremental SHA-256 of net_crypto (real implementation, not wrapped).
+    ${ZEPHYR_NXP_IOT_AGENT_MODULE_DIR}/tests/unit/internal_net_crypto/test_net_crypto_sha256.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ztest_unit_main.c
     ${ZEPHYR_NXP_IOT_AGENT_MODULE_DIR}/zephyr/tests/common/ztest_bridge.c
     ${CMAKE_CURRENT_SOURCE_DIR}/mock/platform_stubs.c
