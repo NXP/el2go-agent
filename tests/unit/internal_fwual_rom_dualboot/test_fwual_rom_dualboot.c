@@ -18,6 +18,7 @@
 #include "fwual_rom_dualboot_test.h"
 #include "fwual_storage_mocks.h"
 #include "rom_dualboot_fake.h"
+#include "rom_dualboot_sb3_tag.h"
 #include "test_framework.h"
 #include "test_suites.h"
 
@@ -32,7 +33,8 @@
 #define MBI_CRC_XIP 0x5UL
 
 static uint8_t s_image[BODY_LEN];
-static uint8_t s_sb3[ROM_DUALBOOT_FAKE_SB3_HEADER_SIZE + BODY_LEN];
+#define SB3_SETUP_MAX 8U
+static uint8_t s_sb3[ROM_DUALBOOT_FAKE_SB3_SIZE(BODY_LEN, SB3_SETUP_MAX)];
 static uint8_t s_hash[32U];
 
 /* ---- helpers ---- */
@@ -442,7 +444,7 @@ exit:
     return test_status;
 }
 
-/* Prepare erases the whole other image area (header included) and never the running image. */
+/* Prepare erases the header and the image space of the other area, never the running image. */
 static bool test_rom_prepare_erases_other_only(void *params)
 {
     bool test_status = true;
@@ -717,7 +719,7 @@ exit:
     return test_status;
 }
 
-/* ---- group 6: rollback (D-3) ---- */
+/* ---- group 6: rollback ---- */
 
 /* Before activate: rollback cleans up and succeeds; the device keeps the running image. */
 static bool test_rom_rollback_before_activate(void *params)
@@ -1336,7 +1338,7 @@ exit:
     return test_status;
 }
 
-/* Unconfirmed image stays running after a further reset (no ROM revert, plan D-3). */
+/* Unconfirmed image stays running after a further reset (the ROM has no test boot). */
 static bool test_rom_unconfirmed_image_not_reverted(void *params)
 {
     bool test_status = true;
@@ -1430,27 +1432,38 @@ exit:
     return test_status;
 }
 
-/* The package format is only known at the first write, so prepare erases the whole target area
- * in both modes (D-10); an SB3 container may erase again. Stale data is gone before the first
- * write, also in SB3 mode. */
+/* Bytes prepare erases for a package of size bytes: header + 1280 per started KB (IPED GCM worst
+ * case, UM11865 11.3.1.1.3), rounded up to the sector size, at most the image area. */
+static uint32_t expected_erase(uint32_t size)
+{
+    uint32_t len = HDR + (((size + 1023U) / 1024U) * 1280U);
+
+    len = (len + ROM_DUALBOOT_FAKE_SECTOR_SIZE - 1U) & ~(ROM_DUALBOOT_FAKE_SECTOR_SIZE - 1U);
+    return (len < IMG_OFF) ? len : IMG_OFF;
+}
+
+/* The package format is only known at the first write, so prepare erases for the largest case
+ * (SB3 with IPED): header + IPED space of the package. Stale data in that range is gone before
+ * the first write, also in SB3 mode; data behind it stays. */
 static bool test_rom_sb3_prepare_erases_target(void *params)
 {
     bool test_status = true;
     fwual_session_t *s = NULL;
     fwual_image_desc_t d;
     uint32_t len;
-    const uint8_t stale[4] = { 0x00U, 0x00U, 0x00U, 0x00U };
+    uint32_t erase;
 
     (void)params;
     fresh_device(2U);
-    TEST_ASSERT_EQUAL_GOTO(ROM_DUALBOOT_OK,
-                           rom_dualboot_port_write(IMG_OFF + CAPACITY, stale, sizeof(stale)), exit);
-    TEST_ASSERT_EQUAL_GOTO(ROM_DUALBOOT_OK, rom_dualboot_port_flush(), exit);
+    (void)memset(rom_dualboot_fake_flash(IMG_OFF), 0x00, IMG_OFF); /* stale data everywhere */
     build_image(MBI_SIGNED_XIP);
     len = rom_dualboot_fake_sb3_build(s_sb3, sizeof(s_sb3), s_image, BODY_LEN);
+    erase = expected_erase(len);
     d = make_desc(len, s_hash);
+    TEST_ASSERT_GOTO(erase < IMG_OFF, exit);
     TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, open_prepared(&s, &d), exit);
-    TEST_ASSERT_GOTO(rom_dualboot_fake_is_erased(IMG_OFF, IMG_OFF), exit);
+    TEST_ASSERT_GOTO(rom_dualboot_fake_is_erased(IMG_OFF, erase), exit);
+    TEST_ASSERT_EQUAL_GOTO(0x00U, *rom_dualboot_fake_flash(IMG_OFF + erase), exit);
     TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_write(s, 0U, 0U, s_sb3, CHUNK), exit);
 
 exit:
@@ -1594,7 +1607,7 @@ static bool test_rom_activate_version_write_failure(void *params)
                            exit);
     TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, reboot(), exit);
     TEST_ASSERT_EQUAL_GOTO(0U, rom_dualboot_port_running_image(), exit);
-    TEST_ASSERT_NOT_EQUAL_GOTO(FWUAL_STATE_WAITING_CONFIRM, fwual_get_state(), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_STATE_ROLLED_BACK, fwual_get_state(), exit);
 
 exit:
     (void)fwual_close_session(s);
@@ -1721,7 +1734,7 @@ static bool test_rom_prepare_erase_failure_midway(void *params)
 {
     bool test_status = true;
     fwual_session_t *s = NULL;
-    fwual_image_desc_t d = make_desc(BODY_LEN, s_hash);
+    fwual_image_desc_t d = make_desc(CAPACITY, s_hash); /* erases the whole area: 2 steps */
 
     (void)params;
     fresh_device(1U);
@@ -1761,6 +1774,424 @@ static bool test_rom_other_layout_full_update(void *params)
                            exit);
     TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, reboot(), exit);
     TEST_ASSERT_EQUAL_GOTO(1U, rom_dualboot_port_running_image(), exit);
+
+exit:
+    return test_status;
+}
+
+/* ---- group 15: SB3 layout tag (containers from the EL2GO SB3 generator) ---- */
+
+#define TAG_SETUP 2U /* setup blocks fed with block 0 */
+#define TAG_UNIT 5U  /* blocks per unit */
+
+/* Description field with the layout tag for setup and unit block counts. */
+static void make_tag(char desc[16], uint32_t setup, uint32_t unit)
+{
+    static const char hex[] = "0123456789ABCDEF";
+
+    (void)memset(desc, 0, 16U);
+    (void)memcpy(desc, ROM_DUALBOOT_SB3_TAG_PREFIX, ROM_DUALBOOT_SB3_TAG_PREFIX_LEN);
+    desc[8] = hex[(setup >> 4) & 0xFU];
+    desc[9] = hex[setup & 0xFU];
+    desc[10] = hex[(unit >> 4) & 0xFU];
+    desc[11] = hex[unit & 0xFU];
+}
+
+/* Build a tagged container of BODY_LEN payload bytes; returns its length. */
+static uint32_t build_tagged(uint32_t setup, uint32_t unit)
+{
+    char desc[16];
+
+    make_tag(desc, setup, unit);
+    build_image(MBI_SIGNED_XIP);
+    return rom_dualboot_fake_sb3_build_ex(s_sb3, sizeof(s_sb3), s_image, BODY_LEN, setup, desc);
+}
+
+/* Pump sizes of a tagged container: block 0 + setup blocks, then full units, then the rest. */
+static bool pump_sizes_follow_tag(uint32_t len, uint32_t setup, uint32_t unit)
+{
+    uint32_t first = ROM_DUALBOOT_FAKE_SB3_BLOCK0_LEN + (setup * ROM_DUALBOOT_FAKE_SB3_BLOCK_SIZE);
+    uint32_t unit_len = unit * ROM_DUALBOOT_FAKE_SB3_BLOCK_SIZE;
+    uint32_t fed = 0U;
+    uint32_t n = 0U;
+
+    while (fed < len) {
+        uint32_t expect = (n == 0U) ? first : unit_len;
+
+        expect = ((len - fed) < expect) ? (len - fed) : expect;
+        if (rom_dualboot_fake_sb3_pump_size(n) != expect) {
+            TEST_PRINT_ERROR("pump %u: %u bytes, expected %u", n,
+                             rom_dualboot_fake_sb3_pump_size(n), expect);
+            return false;
+        }
+        fed += expect;
+        n++;
+    }
+    return rom_dualboot_fake_sb3_pump_calls() == n;
+}
+
+/* A tagged container is fed in the parts given by its tag, whatever the network chunk size. */
+static bool test_rom_sb3_tagged_units(void *params)
+{
+    static const uint32_t chunks[] = { 1U, 1000U, 4096U, 6000U };
+    bool test_status = true;
+
+    (void)params;
+    for (size_t i = 0U; i < (sizeof(chunks) / sizeof(chunks[0])); i++) {
+        fwual_session_t *s = NULL;
+        fwual_image_desc_t d;
+        uint32_t len;
+
+        fresh_device(2U);
+        len = build_tagged(TAG_SETUP, TAG_UNIT);
+        TEST_ASSERT_GOTO(len > 0U, exit);
+        TEST_ASSERT_GOTO(sha256(s_sb3, len, s_hash), exit);
+        d = make_desc(len, s_hash);
+        TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, open_prepared(&s, &d), exit);
+        TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, write_all(s, s_sb3, len, chunks[i]), exit);
+        TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_finalize_image(s, 0U), exit);
+        TEST_ASSERT_GOTO(pump_sizes_follow_tag(len, TAG_SETUP, TAG_UNIT), exit);
+        TEST_ASSERT_MEMORY_EQUAL_GOTO(s_image, rom_dualboot_fake_flash(IMG_OFF + HDR), BODY_LEN,
+                                      exit);
+        TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_verify_image(s, 0U), exit);
+        (void)fwual_close_session(s);
+    }
+
+exit:
+    return test_status;
+}
+
+/* A tagged container with full update cycle: activate, reboot into the new image. */
+static bool test_rom_sb3_tagged_update_boots(void *params)
+{
+    bool test_status = true;
+    fwual_session_t *s = NULL;
+    fwual_image_desc_t d;
+    uint32_t len;
+
+    (void)params;
+    fresh_device(4U);
+    len = build_tagged(TAG_SETUP, TAG_UNIT);
+    TEST_ASSERT_GOTO(sha256(s_sb3, len, s_hash), exit);
+    d = make_desc(len, s_hash);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, open_prepared(&s, &d), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, write_all(s, s_sb3, len, 4096U), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_finalize_image(s, 0U), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_verify_image(s, 0U), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_commit_session(s), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_activate(), exit);
+    TEST_ASSERT_EQUAL_GOTO(rom_dualboot_fake_encode_version(5U), rom_dualboot_fake_version_word(1U),
+                           exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, reboot(), exit);
+    TEST_ASSERT_EQUAL_GOTO(1U, rom_dualboot_port_running_image(), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_STATE_WAITING_CONFIRM, fwual_get_state(), exit);
+
+exit:
+    return test_status;
+}
+
+/* An untagged container is fed as it arrives: no pump is larger than the network chunk, and the
+ * header is passed on once complete. */
+static bool test_rom_sb3_untagged_streamed(void *params)
+{
+    bool test_status = true;
+    fwual_session_t *s = NULL;
+    fwual_image_desc_t d;
+    uint32_t len;
+
+    (void)params;
+    fresh_device(2U);
+    build_image(MBI_SIGNED_XIP);
+    len = rom_dualboot_fake_sb3_build(s_sb3, sizeof(s_sb3), s_image, BODY_LEN);
+    TEST_ASSERT_GOTO(sha256(s_sb3, len, s_hash), exit);
+    d = make_desc(len, s_hash);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, open_prepared(&s, &d), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, write_all(s, s_sb3, len, CHUNK), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_finalize_image(s, 0U), exit);
+    TEST_ASSERT_GOTO(rom_dualboot_fake_sb3_pump_calls() > (len / CHUNK), exit);
+    for (uint32_t n = 0U; n < rom_dualboot_fake_sb3_pump_calls(); n++) {
+        TEST_ASSERT_GOTO(rom_dualboot_fake_sb3_pump_size(n) <= CHUNK, exit);
+    }
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_verify_image(s, 0U), exit);
+
+exit:
+    (void)fwual_close_session(s);
+    return test_status;
+}
+
+/* A damaged tag (prefix present, numbers invalid) is rejected before the ROM loader sees data. */
+static bool test_rom_sb3_bad_tag_rejected(void *params)
+{
+    bool test_status = true;
+    fwual_session_t *s = NULL;
+    fwual_image_desc_t d;
+    char desc[16];
+    uint32_t len;
+
+    (void)params;
+    fresh_device(2U);
+    make_tag(desc, TAG_SETUP, TAG_UNIT);
+    desc[10] = 'Z';
+    build_image(MBI_SIGNED_XIP);
+    len = rom_dualboot_fake_sb3_build_ex(s_sb3, sizeof(s_sb3), s_image, BODY_LEN, TAG_SETUP, desc);
+    d = make_desc(len, s_hash);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, open_prepared(&s, &d), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_ERR_VERIFY, write_all(s, s_sb3, len, CHUNK), exit);
+    TEST_ASSERT_EQUAL_GOTO(0U, rom_dualboot_fake_sb3_pump_calls(), exit);
+    TEST_ASSERT_EQUAL_GOTO(ROM_DUALBOOT_VERSION_UNPROGRAMMED, rom_dualboot_fake_version_word(1U),
+                           exit);
+
+exit:
+    (void)fwual_close_session(s);
+    return test_status;
+}
+
+/* A unit of zero blocks, or one larger than the backend buffer, is rejected without feeding. */
+static bool test_rom_sb3_tag_unit_limits(void *params)
+{
+    static const uint32_t units[] = { 0U, 0xFFU };
+    bool test_status = true;
+
+    (void)params;
+    for (size_t i = 0U; i < (sizeof(units) / sizeof(units[0])); i++) {
+        fwual_session_t *s = NULL;
+        fwual_image_desc_t d;
+        uint32_t len;
+
+        fresh_device(2U);
+        len = build_tagged(TAG_SETUP, units[i]);
+        d = make_desc(len, s_hash);
+        TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, open_prepared(&s, &d), exit);
+        TEST_ASSERT_EQUAL_GOTO(FWUAL_ERR_VERIFY, write_all(s, s_sb3, len, CHUNK), exit);
+        TEST_ASSERT_EQUAL_GOTO(0U, rom_dualboot_fake_sb3_pump_calls(), exit);
+        (void)fwual_close_session(s);
+    }
+
+exit:
+    return test_status;
+}
+
+/* A container that ends inside the SB3.1 header, or inside a tagged unit, is incomplete. */
+static bool test_rom_sb3_truncated(void *params)
+{
+    static const uint32_t cut[] = { 40U, 0x100U };
+    bool test_status = true;
+
+    (void)params;
+    for (size_t i = 0U; i < (sizeof(cut) / sizeof(cut[0])); i++) {
+        fwual_session_t *s = NULL;
+        fwual_image_desc_t d;
+        uint32_t len = build_tagged(TAG_SETUP, TAG_UNIT);
+
+        fresh_device(2U);
+        len = (i == 0U) ? cut[i] : (len - cut[i]);
+        TEST_ASSERT_GOTO(sha256(s_sb3, len, s_hash), exit);
+        d = make_desc(len, s_hash);
+        TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, open_prepared(&s, &d), exit);
+        TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, write_all(s, s_sb3, len, CHUNK), exit);
+        TEST_ASSERT_EQUAL_GOTO(FWUAL_ERR_VERIFY, fwual_finalize_image(s, 0U), exit);
+        TEST_ASSERT_EQUAL_GOTO(ROM_DUALBOOT_VERSION_UNPROGRAMMED,
+                               rom_dualboot_fake_version_word(1U), exit);
+        (void)fwual_close_session(s);
+    }
+
+exit:
+    return test_status;
+}
+
+/* The loader may report success for every consumed part: untagged and tagged containers still
+ * install, and a container cut short is still refused at finalize. */
+static bool test_rom_sb3_ok_per_part(void *params)
+{
+    bool test_status = true;
+
+    (void)params;
+    for (uint32_t k = 0U; k < 4U; k++) {
+        fwual_session_t *s = NULL;
+        fwual_image_desc_t d;
+        bool tagged = (k & 1U) != 0U;
+        bool truncated = (k & 2U) != 0U;
+        uint32_t len;
+
+        fresh_device(2U);
+        if (tagged) {
+            len = build_tagged(TAG_SETUP, TAG_UNIT);
+        } else {
+            build_image(MBI_SIGNED_XIP);
+            len = rom_dualboot_fake_sb3_build(s_sb3, sizeof(s_sb3), s_image, BODY_LEN);
+        }
+        len = truncated ? (len - 0x100U) : len;
+        TEST_ASSERT_GOTO(sha256(s_sb3, len, s_hash), exit);
+        d = make_desc(len, s_hash);
+        rom_dualboot_fake_sb3_set_mode(ROM_DUALBOOT_FAKE_SB3_OK_PER_PART);
+        TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, open_prepared(&s, &d), exit);
+        TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, write_all(s, s_sb3, len, CHUNK), exit);
+        if (truncated) {
+            TEST_ASSERT_EQUAL_GOTO(FWUAL_ERR_VERIFY, fwual_finalize_image(s, 0U), exit);
+        } else {
+            TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_finalize_image(s, 0U), exit);
+            TEST_ASSERT_MEMORY_EQUAL_GOTO(s_image, rom_dualboot_fake_flash(IMG_OFF + HDR), BODY_LEN,
+                                          exit);
+            TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_verify_image(s, 0U), exit);
+        }
+        (void)fwual_close_session(s);
+    }
+
+exit:
+    return test_status;
+}
+
+/* After a failed write the package is dead until a new prepare: a retry of the same data, and
+ * finalize, are refused (MBI write error and SB3 loader error). */
+static bool test_rom_write_failure_is_sticky(void *params)
+{
+    bool test_status = true;
+    fwual_session_t *s = NULL;
+    fwual_image_desc_t d;
+    uint32_t len;
+
+    (void)params;
+    fresh_device(1U);
+    build_image(MBI_CRC_XIP);
+    TEST_ASSERT_GOTO(sha256(s_image, BODY_LEN, s_hash), exit);
+    d = make_desc(BODY_LEN, s_hash);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, open_prepared(&s, &d), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_write(s, 0U, 0U, s_image, CHUNK), exit);
+    rom_dualboot_fake_fail_next_write();
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_ERR_IO, fwual_write(s, 0U, CHUNK, &s_image[CHUNK], CHUNK), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_ERR_INVALID_STATE,
+                           fwual_write(s, 0U, CHUNK, &s_image[CHUNK], CHUNK), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_ERR_INVALID_STATE, fwual_finalize_image(s, 0U), exit);
+    /* a new prepare starts over */
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_cancel_image(s, 0U), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_prepare_image(s, &d), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, write_all(s, s_image, BODY_LEN, CHUNK), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_finalize_image(s, 0U), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_verify_image(s, 0U), exit);
+    (void)fwual_close_session(s);
+    s = NULL;
+
+    fresh_device(2U);
+    len = build_tagged(TAG_SETUP, TAG_UNIT);
+    d = make_desc(len, s_hash);
+    rom_dualboot_fake_sb3_set_mode(ROM_DUALBOOT_FAKE_SB3_FAIL_SIGNATURE);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, open_prepared(&s, &d), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_ERR_VERIFY, fwual_write(s, 0U, 0U, s_sb3, 4096U), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_ERR_INVALID_STATE, fwual_write(s, 0U, 0U, s_sb3, 4096U), exit);
+    TEST_ASSERT_EQUAL_GOTO(1U, rom_dualboot_fake_sb3_pump_calls(), exit);
+
+exit:
+    (void)fwual_close_session(s);
+    return test_status;
+}
+
+/* A failed version flush at activate: rollback before the reboot erases the target header, so
+ * the ROM keeps the running image whatever reached the flash. */
+static bool test_rom_activate_flush_failure_rollback(void *params)
+{
+    bool test_status = true;
+    fwual_session_t *s = NULL;
+
+    (void)params;
+    fresh_device(1U);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_init(), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, mbi_commit(&s, MBI_CRC_XIP), exit);
+    rom_dualboot_fake_fail_next_flush();
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_ERR_IO, fwual_activate(), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_rollback(), exit);
+    TEST_ASSERT_GOTO(rom_dualboot_fake_is_erased(IMG_OFF, HDR), exit);
+    TEST_ASSERT_EQUAL_GOTO(0U, rom_dualboot_fake_boot(), exit);
+
+exit:
+    (void)fwual_close_session(s);
+    return test_status;
+}
+
+/* Prepare erases exactly header + IPED space of the package (rounded to sectors) and nothing
+ * behind it; a package near the capacity erases the whole area. */
+static bool test_rom_prepare_erase_length(void *params)
+{
+    const uint32_t sizes[] = { 1U, 0x400U, 0x401U, BODY_LEN, 0x8000U, CAPACITY };
+    bool test_status = true;
+
+    (void)params;
+    for (size_t i = 0U; i < (sizeof(sizes) / sizeof(sizes[0])); i++) {
+        fwual_session_t *s = NULL;
+        fwual_image_desc_t d = make_desc(sizes[i], s_hash);
+        uint32_t erase = expected_erase(sizes[i]);
+
+        fresh_device(1U);
+        (void)memset(rom_dualboot_fake_flash(IMG_OFF), 0x00, IMG_OFF);
+        TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, open_prepared(&s, &d), exit);
+        TEST_ASSERT_GOTO(rom_dualboot_fake_is_erased(IMG_OFF, erase), exit);
+        if (erase < IMG_OFF) {
+            TEST_ASSERT_EQUAL_GOTO(0x00U, *rom_dualboot_fake_flash(IMG_OFF + erase), exit);
+        }
+        (void)fwual_close_session(s);
+    }
+
+exit:
+    return test_status;
+}
+
+/* A full MBI update and reboot works with stale data behind the erased range. */
+static bool test_rom_update_with_stale_data_behind(void *params)
+{
+    bool test_status = true;
+
+    (void)params;
+    fresh_device(1U);
+    (void)memset(rom_dualboot_fake_flash(IMG_OFF), 0x00, IMG_OFF);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_init(), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, mbi_update(NULL, MBI_CRC_XIP), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, reboot(), exit);
+    TEST_ASSERT_EQUAL_GOTO(1U, rom_dualboot_port_running_image(), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_STATE_WAITING_CONFIRM, fwual_get_state(), exit);
+
+exit:
+    return test_status;
+}
+
+/* The erase unit comes from the port: with 64 KB and 128 KB sectors prepare erases whole sectors
+ * (an erase step smaller than a sector is rounded up), data behind stays, and the update boots. */
+static bool test_rom_other_sector_size(void *params)
+{
+    static const uint32_t sectors[] = { 0x10000U, 0x20000U };
+    bool test_status = true;
+
+    (void)params;
+    for (size_t i = 0U; i < (sizeof(sectors) / sizeof(sectors[0])); i++) {
+        uint32_t erase = HDR + (((BODY_LEN + 1023U) / 1024U) * 1280U);
+        uint32_t erases_before = 0U;
+        fwual_session_t *s = NULL;
+        fwual_image_desc_t d;
+
+        erase = ((erase + sectors[i] - 1U) / sectors[i]) * sectors[i];
+        erase = (erase < IMG_OFF) ? erase : IMG_OFF;
+        blank_device(IMG_OFF);
+        TEST_ASSERT_GOTO(rom_dualboot_fake_set_sector_size(sectors[i]), exit);
+        rom_dualboot_fake_seed_image(0U, rom_dualboot_fake_encode_version(1U), MBI_CRC_XIP, 0x800U);
+        fwual_rom_dualboot_test_reset();
+        (void)memset(rom_dualboot_fake_flash(IMG_OFF), 0x00, IMG_OFF);
+        build_image(MBI_CRC_XIP);
+        TEST_ASSERT_GOTO(sha256(s_image, BODY_LEN, s_hash), exit);
+        d = make_desc(BODY_LEN, s_hash);
+        erases_before = rom_dualboot_fake_erase_calls();
+        TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, open_prepared(&s, &d), exit);
+        TEST_ASSERT_EQUAL_GOTO(1U, rom_dualboot_fake_erase_calls() - erases_before, exit);
+        TEST_ASSERT_GOTO(rom_dualboot_fake_is_erased(IMG_OFF, erase), exit);
+        if (erase < IMG_OFF) {
+            TEST_ASSERT_EQUAL_GOTO(0x00U, *rom_dualboot_fake_flash(IMG_OFF + erase), exit);
+        }
+        TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, write_all(s, s_image, BODY_LEN, CHUNK), exit);
+        TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_finalize_image(s, 0U), exit);
+        TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_verify_image(s, 0U), exit);
+        TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_commit_session(s), exit);
+        TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_activate(), exit);
+        (void)fwual_close_session(s);
+        TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, reboot(), exit);
+        TEST_ASSERT_EQUAL_GOTO(1U, rom_dualboot_port_running_image(), exit);
+    }
 
 exit:
     return test_status;
@@ -1848,4 +2279,17 @@ void register_fwual_rom_dualboot_tests(void)
     TEST_REGISTER_ID("OTA_UT_FWR_14.10", test_rom_prepare_erase_failure_midway);
     TEST_REGISTER_ID("OTA_UT_FWR_14.11", test_rom_version_last_valid);
     TEST_REGISTER_ID("OTA_UT_FWR_14.12", test_rom_other_layout_full_update);
+
+    TEST_REGISTER_ID("OTA_UT_FWR_15.1", test_rom_sb3_tagged_units);
+    TEST_REGISTER_ID("OTA_UT_FWR_15.2", test_rom_sb3_tagged_update_boots);
+    TEST_REGISTER_ID("OTA_UT_FWR_15.3", test_rom_sb3_untagged_streamed);
+    TEST_REGISTER_ID("OTA_UT_FWR_15.4", test_rom_sb3_bad_tag_rejected);
+    TEST_REGISTER_ID("OTA_UT_FWR_15.5", test_rom_sb3_tag_unit_limits);
+    TEST_REGISTER_ID("OTA_UT_FWR_15.6", test_rom_sb3_truncated);
+    TEST_REGISTER_ID("OTA_UT_FWR_15.7", test_rom_sb3_ok_per_part);
+    TEST_REGISTER_ID("OTA_UT_FWR_15.8", test_rom_write_failure_is_sticky);
+    TEST_REGISTER_ID("OTA_UT_FWR_15.9", test_rom_activate_flush_failure_rollback);
+    TEST_REGISTER_ID("OTA_UT_FWR_15.10", test_rom_prepare_erase_length);
+    TEST_REGISTER_ID("OTA_UT_FWR_15.11", test_rom_update_with_stale_data_behind);
+    TEST_REGISTER_ID("OTA_UT_FWR_15.12", test_rom_other_sector_size);
 }

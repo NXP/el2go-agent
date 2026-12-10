@@ -19,6 +19,7 @@ static uint8_t s_flash[FAKE_FLASH_SIZE];
 static uint8_t s_page[FAKE_PAGES];
 static uint32_t s_open_page_next; /* next allowed offset inside the open page */
 static uint32_t s_image_offset;
+static uint32_t s_sector_size = ROM_DUALBOOT_FAKE_SECTOR_SIZE;
 /* Default layout of the fake: the RW61x image header (user manual). */
 static const rom_dualboot_layout_t s_default_layout = {
     .header_size = 0x1000U,
@@ -54,6 +55,8 @@ static uint32_t s_sb3_received;
 static uint32_t s_sb3_total;
 static uint32_t s_sb3_payload_len;
 static uint32_t s_sb3_pump_calls;
+static uint32_t s_sb3_setup_blocks;
+static uint32_t s_sb3_pump_sizes[ROM_DUALBOOT_FAKE_SB3_MAX_PUMPS];
 static uint8_t s_sb3_buf[ROM_DUALBOOT_FAKE_MAX_IMAGE_OFFSET];
 
 static uint32_t get_le32(const uint8_t *p)
@@ -139,8 +142,8 @@ static void close_open_page(void)
 
 static rom_dualboot_status_t erase(uint32_t offset, uint32_t len)
 {
-    if (((offset % ROM_DUALBOOT_FAKE_SECTOR_SIZE) != 0U) ||
-        ((len % ROM_DUALBOOT_FAKE_SECTOR_SIZE) != 0U) || !range_ok(offset, len)) {
+    if (((offset % s_sector_size) != 0U) || ((len % s_sector_size) != 0U) ||
+        !range_ok(offset, len)) {
         return ROM_DUALBOOT_ERR_PARAM;
     }
     if (s_powered_off) {
@@ -177,6 +180,21 @@ uint32_t rom_dualboot_port_image_offset(void)
 uint32_t rom_dualboot_port_running_image(void)
 {
     return s_running;
+}
+
+uint32_t rom_dualboot_port_sector_size(void)
+{
+    return s_sector_size;
+}
+
+bool rom_dualboot_fake_set_sector_size(uint32_t sector_size)
+{
+    if ((sector_size < ROM_DUALBOOT_FAKE_SECTOR_SIZE) ||
+        ((sector_size & (sector_size - 1U)) != 0U) || ((s_image_offset % sector_size) != 0U)) {
+        return false;
+    }
+    s_sector_size = sector_size;
+    return true;
 }
 
 rom_dualboot_status_t rom_dualboot_port_erase(uint32_t offset, uint32_t len)
@@ -239,21 +257,32 @@ rom_dualboot_status_t rom_dualboot_port_sb3_init(void)
     s_sb3_received = 0U;
     s_sb3_total = 0U;
     s_sb3_payload_len = 0U;
+    s_sb3_setup_blocks = 0U;
     return ROM_DUALBOOT_OK;
 }
+
+/* Offsets of the fake fields in the certificate block area of block 0. */
+#define FAKE_SB3_PAYLOAD_LEN_OFF (ROM_DUALBOOT_SB3_HDR_SIZE + 32U)
+#define FAKE_SB3_SETUP_OFF (FAKE_SB3_PAYLOAD_LEN_OFF + 4U)
 
 static rom_dualboot_status_t sb3_execute(void)
 {
     uint32_t target = (s_running == 0U) ? s_image_offset : 0U;
     uint32_t area = s_layout.header_size + s_sb3_payload_len;
+    uint32_t blk =
+        ROM_DUALBOOT_FAKE_SB3_BLOCK0_LEN + (s_sb3_setup_blocks * ROM_DUALBOOT_FAKE_SB3_BLOCK_SIZE);
     rom_dualboot_status_t st;
 
-    area = ((area + ROM_DUALBOOT_FAKE_SECTOR_SIZE - 1U) / ROM_DUALBOOT_FAKE_SECTOR_SIZE) *
-           ROM_DUALBOOT_FAKE_SECTOR_SIZE;
+    area = ((area + s_sector_size - 1U) / s_sector_size) * s_sector_size;
     st = erase(target, area);
-    if (st == ROM_DUALBOOT_OK) {
-        st = program(target + s_layout.header_size, &s_sb3_buf[ROM_DUALBOOT_FAKE_SB3_HEADER_SIZE],
-                     s_sb3_payload_len);
+    for (uint32_t off = 0U; (st == ROM_DUALBOOT_OK) && (off < s_sb3_payload_len);
+         off += ROM_DUALBOOT_FAKE_SB3_BLOCK_DATA) {
+        uint32_t n = s_sb3_payload_len - off;
+
+        n = (n < ROM_DUALBOOT_FAKE_SB3_BLOCK_DATA) ? n : ROM_DUALBOOT_FAKE_SB3_BLOCK_DATA;
+        st = program(target + s_layout.header_size + off,
+                     &s_sb3_buf[blk + ROM_DUALBOOT_FAKE_SB3_BLOCK_HDR], n);
+        blk += ROM_DUALBOOT_FAKE_SB3_BLOCK_SIZE;
     }
     if (st == ROM_DUALBOOT_OK) {
         close_open_page();
@@ -264,8 +293,45 @@ static rom_dualboot_status_t sb3_execute(void)
     return st;
 }
 
+/* Parse block 0 once it is complete; returns MORE_DATA while it is not. */
+static rom_dualboot_status_t sb3_parse_block0(void)
+{
+    uint32_t block0 = 0U;
+
+    if (s_sb3_received < ROM_DUALBOOT_FAKE_SB3_BLOCK0_LEN) {
+        return ROM_DUALBOOT_MORE_DATA;
+    }
+    block0 = get_le32(&s_sb3_buf[ROM_DUALBOOT_SB3_HDR_BLOCK0_LEN]);
+    if ((get_le32(s_sb3_buf) != ROM_DUALBOOT_SB3_MAGIC) ||
+        (block0 != ROM_DUALBOOT_FAKE_SB3_BLOCK0_LEN) ||
+        (get_le32(&s_sb3_buf[ROM_DUALBOOT_SB3_HDR_BLOCK_SIZE]) !=
+         ROM_DUALBOOT_FAKE_SB3_BLOCK_SIZE)) {
+        return ROM_DUALBOOT_ERR_SIGNATURE; /* malformed container */
+    }
+    s_sb3_total = block0 + (get_le32(&s_sb3_buf[ROM_DUALBOOT_SB3_HDR_BLOCK_COUNT]) *
+                            ROM_DUALBOOT_FAKE_SB3_BLOCK_SIZE);
+    s_sb3_payload_len = get_le32(&s_sb3_buf[FAKE_SB3_PAYLOAD_LEN_OFF]);
+    s_sb3_setup_blocks = get_le32(&s_sb3_buf[FAKE_SB3_SETUP_OFF]);
+    if ((s_sb3_total > sizeof(s_sb3_buf)) ||
+        (ROM_DUALBOOT_FAKE_SB3_SIZE(s_sb3_payload_len, s_sb3_setup_blocks) != s_sb3_total)) {
+        return ROM_DUALBOOT_ERR_SIGNATURE;
+    }
+    if (s_sb3_mode == ROM_DUALBOOT_FAKE_SB3_FAIL_SIGNATURE) {
+        return ROM_DUALBOOT_ERR_SIGNATURE;
+    }
+    if (s_sb3_mode == ROM_DUALBOOT_FAKE_SB3_FAIL_ROLLBACK) {
+        return ROM_DUALBOOT_ERR_ROLLBACK;
+    }
+    return ROM_DUALBOOT_OK;
+}
+
 rom_dualboot_status_t rom_dualboot_port_sb3_pump(const uint8_t *data, uint32_t len)
 {
+    rom_dualboot_status_t st;
+
+    if (s_sb3_pump_calls < ROM_DUALBOOT_FAKE_SB3_MAX_PUMPS) {
+        s_sb3_pump_sizes[s_sb3_pump_calls] = len;
+    }
     s_sb3_pump_calls++;
     if (!s_sb3_active || (data == NULL)) {
         return ROM_DUALBOOT_ERR_PARAM;
@@ -278,30 +344,19 @@ rom_dualboot_status_t rom_dualboot_port_sb3_pump(const uint8_t *data, uint32_t l
     }
     (void)memcpy(&s_sb3_buf[s_sb3_received], data, len);
     s_sb3_received += len;
-    if (s_sb3_received < ROM_DUALBOOT_FAKE_SB3_HEADER_SIZE) {
-        return ROM_DUALBOOT_MORE_DATA;
-    }
-    if (get_le32(s_sb3_buf) != ROM_DUALBOOT_SB3_MAGIC) {
-        s_sb3_active = false;
-        return ROM_DUALBOOT_ERR_SIGNATURE;
-    }
-    s_sb3_total = get_le32(&s_sb3_buf[4]);
-    s_sb3_payload_len = get_le32(&s_sb3_buf[8]);
-    if ((s_sb3_total < ROM_DUALBOOT_FAKE_SB3_HEADER_SIZE) || (s_sb3_total > sizeof(s_sb3_buf)) ||
-        (s_sb3_payload_len > (s_sb3_total - ROM_DUALBOOT_FAKE_SB3_HEADER_SIZE))) {
-        s_sb3_active = false;
-        return ROM_DUALBOOT_ERR_SIGNATURE; /* malformed container */
-    }
-    if (s_sb3_mode == ROM_DUALBOOT_FAKE_SB3_FAIL_SIGNATURE) {
-        s_sb3_active = false;
-        return ROM_DUALBOOT_ERR_SIGNATURE;
-    }
-    if (s_sb3_mode == ROM_DUALBOOT_FAKE_SB3_FAIL_ROLLBACK) {
-        s_sb3_active = false;
-        return ROM_DUALBOOT_ERR_ROLLBACK;
+    if (s_sb3_total == 0U) {
+        st = sb3_parse_block0();
+        if (st != ROM_DUALBOOT_OK) {
+            s_sb3_active = (st == ROM_DUALBOOT_MORE_DATA);
+            if (st == ROM_DUALBOOT_MORE_DATA && s_sb3_mode == ROM_DUALBOOT_FAKE_SB3_OK_PER_PART) {
+                return ROM_DUALBOOT_OK;
+            }
+            return st;
+        }
     }
     if (s_sb3_received < s_sb3_total) {
-        return ROM_DUALBOOT_MORE_DATA;
+        return (s_sb3_mode == ROM_DUALBOOT_FAKE_SB3_OK_PER_PART) ? ROM_DUALBOOT_OK :
+                                                                   ROM_DUALBOOT_MORE_DATA;
     }
     return sb3_execute();
 }
@@ -323,6 +378,7 @@ void rom_dualboot_fake_reset(uint32_t image_offset)
     s_open_page_next = 0U;
     s_image_offset = (image_offset <= ROM_DUALBOOT_FAKE_MAX_IMAGE_OFFSET) ? image_offset : 0U;
     s_layout = s_default_layout;
+    s_sector_size = ROM_DUALBOOT_FAKE_SECTOR_SIZE;
     s_running = 0U;
     s_corrupt[0] = false;
     s_corrupt[1] = false;
@@ -340,6 +396,7 @@ void rom_dualboot_fake_reset(uint32_t image_offset)
     s_sb3_mode = ROM_DUALBOOT_FAKE_SB3_OK;
     s_sb3_active = false;
     s_sb3_pump_calls = 0U;
+    (void)memset(s_sb3_pump_sizes, 0, sizeof(s_sb3_pump_sizes));
 }
 
 void rom_dualboot_fake_set_running(uint32_t image_index)
@@ -484,22 +541,45 @@ void rom_dualboot_fake_sb3_set_mode(rom_dualboot_fake_sb3_mode_t mode)
     s_sb3_mode = mode;
 }
 
-uint32_t rom_dualboot_fake_sb3_build(uint8_t *buf, uint32_t size, const uint8_t *payload,
-                                     uint32_t payload_len)
+uint32_t rom_dualboot_fake_sb3_build_ex(uint8_t *buf, uint32_t size, const uint8_t *payload,
+                                        uint32_t payload_len, uint32_t setup_blocks,
+                                        const char *description)
 {
-    uint32_t total = ROM_DUALBOOT_FAKE_SB3_HEADER_SIZE + payload_len;
+    uint32_t total = ROM_DUALBOOT_FAKE_SB3_SIZE(payload_len, setup_blocks);
+    uint32_t blocks = (total - ROM_DUALBOOT_FAKE_SB3_BLOCK0_LEN) / ROM_DUALBOOT_FAKE_SB3_BLOCK_SIZE;
+    uint32_t blk =
+        ROM_DUALBOOT_FAKE_SB3_BLOCK0_LEN + (setup_blocks * ROM_DUALBOOT_FAKE_SB3_BLOCK_SIZE);
 
     if ((buf == NULL) || (size < total)) {
         return 0U;
     }
+    (void)memset(buf, 0, total);
     put_le32(buf, ROM_DUALBOOT_SB3_MAGIC);
-    put_le32(&buf[4], total);
-    put_le32(&buf[8], payload_len);
-    put_le32(&buf[12], 0U);
-    if (payload_len > 0U) {
-        (void)memcpy(&buf[ROM_DUALBOOT_FAKE_SB3_HEADER_SIZE], payload, payload_len);
+    put_le32(&buf[4], 0x00030001UL); /* format version 3.1 */
+    put_le32(&buf[ROM_DUALBOOT_SB3_HDR_BLOCK_COUNT], blocks);
+    put_le32(&buf[ROM_DUALBOOT_SB3_HDR_BLOCK_SIZE], ROM_DUALBOOT_FAKE_SB3_BLOCK_SIZE);
+    put_le32(&buf[ROM_DUALBOOT_SB3_HDR_BLOCK0_LEN], ROM_DUALBOOT_FAKE_SB3_BLOCK0_LEN);
+    put_le32(&buf[36], 6UL); /* image type: regular SB3.1 */
+    if (description != NULL) {
+        (void)memcpy(&buf[ROM_DUALBOOT_SB3_HDR_DESCRIPTION], description,
+                     ROM_DUALBOOT_SB3_HDR_DESCRIPTION_LEN);
+    }
+    put_le32(&buf[FAKE_SB3_PAYLOAD_LEN_OFF], payload_len);
+    put_le32(&buf[FAKE_SB3_SETUP_OFF], setup_blocks);
+    for (uint32_t off = 0U; off < payload_len; off += ROM_DUALBOOT_FAKE_SB3_BLOCK_DATA) {
+        uint32_t n = payload_len - off;
+
+        n = (n < ROM_DUALBOOT_FAKE_SB3_BLOCK_DATA) ? n : ROM_DUALBOOT_FAKE_SB3_BLOCK_DATA;
+        (void)memcpy(&buf[blk + ROM_DUALBOOT_FAKE_SB3_BLOCK_HDR], &payload[off], n);
+        blk += ROM_DUALBOOT_FAKE_SB3_BLOCK_SIZE;
     }
     return total;
+}
+
+uint32_t rom_dualboot_fake_sb3_build(uint8_t *buf, uint32_t size, const uint8_t *payload,
+                                     uint32_t payload_len)
+{
+    return rom_dualboot_fake_sb3_build_ex(buf, size, payload, payload_len, 0U, NULL);
 }
 
 uint32_t rom_dualboot_fake_erase_calls(void)
@@ -515,6 +595,11 @@ uint32_t rom_dualboot_fake_bytes_programmed(void)
 uint32_t rom_dualboot_fake_sb3_pump_calls(void)
 {
     return s_sb3_pump_calls;
+}
+
+uint32_t rom_dualboot_fake_sb3_pump_size(uint32_t n)
+{
+    return (n < ROM_DUALBOOT_FAKE_SB3_MAX_PUMPS) ? s_sb3_pump_sizes[n] : 0U;
 }
 
 bool rom_dualboot_fake_is_erased(uint32_t offset, uint32_t len)

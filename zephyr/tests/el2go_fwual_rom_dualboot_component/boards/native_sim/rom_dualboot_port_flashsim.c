@@ -71,6 +71,11 @@ uint32_t rom_dualboot_port_running_image(void)
     return s_running;
 }
 
+uint32_t rom_dualboot_port_sector_size(void)
+{
+    return CT_SECTOR_SIZE;
+}
+
 rom_dualboot_status_t rom_dualboot_port_erase(uint32_t offset, uint32_t len)
 {
     if (((offset % CT_SECTOR_SIZE) != 0U) || ((len % CT_SECTOR_SIZE) != 0U) ||

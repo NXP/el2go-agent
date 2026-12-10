@@ -34,6 +34,16 @@
 #define ROM_DUALBOOT_MBI_MIN_SIZE 0x28UL
 /* First word of an SB3 container ("sbv3", little-endian). */
 #define ROM_DUALBOOT_SB3_MAGIC 0x33766273UL
+/* SB3.1 header at the start of block 0 (byte offsets, little-endian fields; RW61x user manual
+ * UM11865, SB3.1 block 0): block count, size of one data block, length of block 0 including its
+ * signature, and a 16-byte free-text description. The header is plain and covered by the
+ * block 0 signature. */
+#define ROM_DUALBOOT_SB3_HDR_BLOCK_COUNT 12U
+#define ROM_DUALBOOT_SB3_HDR_BLOCK_SIZE 16U
+#define ROM_DUALBOOT_SB3_HDR_BLOCK0_LEN 32U
+#define ROM_DUALBOOT_SB3_HDR_DESCRIPTION 44U
+#define ROM_DUALBOOT_SB3_HDR_DESCRIPTION_LEN 16U
+#define ROM_DUALBOOT_SB3_HDR_SIZE 60U
 
 /* Layout of one image area, reported by the platform port. RW61x: header 0x1000 bytes with the
  * flash configuration block at 0x400 (0x200 bytes) and the version word at 0x600. */
@@ -69,7 +79,11 @@ uint32_t rom_dualboot_port_image_offset(void);
 /* Index (0 or 1) of the image the device is currently executing. */
 uint32_t rom_dualboot_port_running_image(void);
 
-/* Erase [offset, offset + len); both must be multiples of the 4 KB sector size. */
+/* Erase sector size of the boot flash in bytes (a power of two); valid after
+ * rom_dualboot_port_init(). */
+uint32_t rom_dualboot_port_sector_size(void);
+
+/* Erase [offset, offset + len); both must be multiples of rom_dualboot_port_sector_size(). */
 rom_dualboot_status_t rom_dualboot_port_erase(uint32_t offset, uint32_t len);
 
 /* Program len bytes at offset into an erased area (any alignment, buffered until flush). */

@@ -10,7 +10,7 @@
  * Two image areas of equal size live in the boot flash; the ROM boots the area with the higher
  * valid version word and falls back to the other area if the selected image fails its check. An
  * update always goes to the area that is not running:
- * - prepare erases the whole target area (the package format is only known at the first write);
+ * - prepare erases the target header and the space the package can take in flash;
  * - the first bytes select the package format: an SB3 container ("sbv3") is fed to the ROM SB3
  *   loader, anything else is a master boot image (MBI) written behind the image header;
  * - finalize completes the image (MBI: flush, FCB of the running image into the target header);
@@ -29,6 +29,7 @@
 #include "fwual_backend.h"
 #include "fwual_persist.h"
 #include "rom_dualboot_port.h"
+#include "rom_dualboot_sb3_tag.h"
 
 /* Size of one erase call while preparing the target area (multiple of 4 KB). Interrupts and
  * other threads run between two calls. */
@@ -37,7 +38,8 @@
 #else
 #define ERASE_STEP 0x10000UL
 #endif
-#define SECTOR_SIZE 0x1000UL
+
+_Static_assert(ERASE_STEP > 0U, "FWUAL_ROM_DUALBOOT_ERASE_STEP must not be 0");
 
 /* The only image of a ROM dual-image boot device. */
 #define IMAGE_ID 0U
@@ -55,17 +57,34 @@
 #define RECORD_FLAG_ARMED 0x01U
 #define RECORD_FLAG_CONFIRMED 0x02U
 
+/* Largest part fed to the ROM SB3 loader at once for a tagged container (bytes). */
+#ifdef CONFIG_FWUAL_ROM_DUALBOOT_SB3_UNIT_MAX
+#define SB3_UNIT_MAX CONFIG_FWUAL_ROM_DUALBOOT_SB3_UNIT_MAX
+#else
+#define SB3_UNIT_MAX 0x2000UL
+#endif
+
 #define MAGIC_LEN 4U
 #define COPY_CHUNK 256U
 
+/* IPED in GCM mode stores 8 tag bytes after every 32 ciphertext bytes and programs 1 KB of plain
+ * data as 1280 bytes of flash (RW61x user manual UM11865, 11.3.1.1.3 and 34.2.11.3). */
+#define IPED_UNIT_PLAIN 1024U
+#define IPED_UNIT_FLASH 1280U
+
+_Static_assert(SB3_UNIT_MAX >= ROM_DUALBOOT_SB3_HDR_SIZE,
+               "FWUAL_ROM_DUALBOOT_SB3_UNIT_MAX must hold the SB3.1 header");
+
+/* Package format, decided from the first bytes of the image data. */
 typedef enum {
     FORMAT_UNKNOWN = 0, /* fewer than MAGIC_LEN bytes received */
-    FORMAT_MBI,
-    FORMAT_SB3,
+    FORMAT_MBI,         /* master boot image, written behind the image header */
+    FORMAT_SB3,         /* SB3 container, fed to the ROM SB3 loader */
 } package_format_t;
 
+/* Update record persisted in NVS (backend record RECORD_INDEX). */
 typedef struct {
-    uint32_t magic;
+    uint32_t magic;           /* RECORD_MAGIC: record written by this backend */
     uint32_t fw_version;      /* fwual_image_desc_t.version of the activated image */
     uint32_t prev_fw_version; /* version reported for the image that ran at activate */
     uint16_t expected;        /* ROM version written at activate */
@@ -73,27 +92,37 @@ typedef struct {
     uint8_t flags;            /* RECORD_FLAG_* */
 } update_record_t;
 
+/* Backend RAM state: device facts read at init, then the package of the current update. */
 static struct {
-    bool initialized;
-    const rom_dualboot_layout_t *layout;
-    uint32_t image_offset;
-    uint32_t running;         /* running image area index */
-    uint16_t running_version; /* 0 if the running version word is unprogrammed */
-    bool record_found;
-    update_record_t record;
+    bool initialized;                    /* fwual_backend_init() completed */
+    const rom_dualboot_layout_t *layout; /* image area layout of the port */
+    uint32_t image_offset;               /* distance between image 0 and image 1 in bytes */
+    uint32_t sector_size;                /* erase sector size of the boot flash (from the port) */
+    uint32_t running;                    /* running image area index */
+    uint16_t running_version;            /* 0 if the running version word is unprogrammed */
+    bool record_found;                   /* record holds a valid persisted update record */
+    update_record_t record;              /* RAM copy of the persisted update record */
 
-    bool reserved; /* target area prepared for an update */
-    uint32_t target;
-    uint64_t size;
-    uint32_t fw_version;
-    package_format_t format;
-    uint8_t head[MAGIC_LEN];
-    uint32_t head_len;
-    uint64_t stream_pos; /* MBI: bytes programmed behind the header */
-    rom_dualboot_status_t sb3_status;
-    bool finalized;
-    bool activated;
+    bool reserved;                    /* target area prepared for an update */
+    uint32_t target;                  /* image area index the update goes to */
+    uint64_t size;                    /* announced package size in bytes */
+    uint32_t fw_version;              /* fwual_image_desc_t.version of the package */
+    package_format_t format;          /* package format (known after the first bytes) */
+    uint32_t buf_len;                 /* bytes collected in s_buf */
+    uint64_t stream_pos;              /* MBI: bytes programmed behind the header */
+    rom_dualboot_status_t sb3_status; /* result of the last SB3 pump call */
+    bool sb3_header_done;             /* SB3.1 header parsed */
+    bool sb3_tagged;                  /* fed in the parts given by the layout tag */
+    uint32_t sb3_need;                /* size of the part being collected (tagged) */
+    uint32_t sb3_unit;                /* size of a unit after the first part (tagged) */
+    uint64_t sb3_left;                /* container bytes not yet fed (tagged) */
+    bool finalized;                   /* fwual_backend_finalize() completed */
+    bool activated; /* version word write started: rollback must erase the header */
+    bool failed;    /* a write or ROM call of this package failed: only a new prepare helps */
 } s_rb;
+
+/* Collects the first bytes of a package and, for a tagged SB3 container, one part. */
+static uint8_t s_buf[SB3_UNIT_MAX];
 
 static uint32_t area_base(uint32_t index)
 {
@@ -165,14 +194,36 @@ static uint32_t running_fw_version(void)
     return new_image_running() ? s_rb.record.fw_version : s_rb.record.prev_fw_version;
 }
 
+/* value rounded up to a multiple of unit (a power of two). */
+static uint64_t round_up(uint64_t value, uint32_t unit)
+{
+    return (value + unit - 1U) & ~(uint64_t)(unit - 1U);
+}
+
+/* Bytes of the target area to erase for a package of size bytes: the header and the space the
+ * image can take in flash. The format is not known yet, so assume the largest case, an SB3
+ * container with IPED: the image is smaller than its container and takes at most
+ * IPED_UNIT_FLASH bytes per started IPED_UNIT_PLAIN bytes. */
+static uint32_t erase_length(uint64_t size)
+{
+    uint64_t len = (uint64_t)s_rb.layout->header_size +
+                   (((size + IPED_UNIT_PLAIN - 1U) / IPED_UNIT_PLAIN) * IPED_UNIT_FLASH);
+
+    len = round_up(len, s_rb.sector_size);
+    return (len < s_rb.image_offset) ? (uint32_t)len : s_rb.image_offset;
+}
+
 static void reset_package(void)
 {
     s_rb.format = FORMAT_UNKNOWN;
-    s_rb.head_len = 0U;
+    s_rb.buf_len = 0U;
+    s_rb.sb3_header_done = false;
+    s_rb.sb3_tagged = false;
     s_rb.stream_pos = 0U;
     s_rb.sb3_status = ROM_DUALBOOT_MORE_DATA;
     s_rb.finalized = false;
     s_rb.activated = false;
+    s_rb.failed = false;
 }
 
 /* ---- package data ---- */
@@ -194,23 +245,145 @@ static fwual_result_t sb3_pump(const uint8_t *data, uint32_t len)
     return map_sb3(s_rb.sb3_status);
 }
 
-static fwual_result_t package_write(const uint8_t *data, uint32_t len)
+static int hex_digit(uint8_t c)
 {
-    return (s_rb.format == FORMAT_SB3) ? sb3_pump(data, len) : mbi_write(data, len);
+    if (c >= (uint8_t)'0' && c <= (uint8_t)'9') {
+        return (int)c - (int)'0';
+    }
+    if (c >= (uint8_t)'A' && c <= (uint8_t)'F') {
+        return (int)c - (int)'A' + 10;
+    }
+    if (c >= (uint8_t)'a' && c <= (uint8_t)'f') {
+        return (int)c - (int)'a' + 10;
+    }
+    return -1;
 }
 
-/* Decide the package format from the collected first bytes and pass them on. */
+/* Two hex digits at p; -1 if invalid. */
+static int hex_byte(const uint8_t *p)
+{
+    int hi = hex_digit(p[0]);
+    int lo = hex_digit(p[1]);
+
+    return (hi < 0 || lo < 0) ? -1 : ((hi << 4) | lo);
+}
+
+/* Parse the SB3.1 header collected in s_buf and plan the parts of a tagged container. */
+static fwual_result_t sb3_plan(void)
+{
+    const uint8_t *desc = &s_buf[ROM_DUALBOOT_SB3_HDR_DESCRIPTION];
+    uint32_t block_size = read_le32(&s_buf[ROM_DUALBOOT_SB3_HDR_BLOCK_SIZE]);
+    uint32_t block_count = read_le32(&s_buf[ROM_DUALBOOT_SB3_HDR_BLOCK_COUNT]);
+    uint32_t block0 = read_le32(&s_buf[ROM_DUALBOOT_SB3_HDR_BLOCK0_LEN]);
+    int setup = 0;
+    int unit = 0;
+    uint64_t first = 0U;
+
+    s_rb.sb3_header_done = true;
+    if (memcmp(desc, ROM_DUALBOOT_SB3_TAG_PREFIX, ROM_DUALBOOT_SB3_TAG_PREFIX_LEN) != 0) {
+        return FWUAL_OK; /* untagged: fed as it arrives */
+    }
+
+    setup = hex_byte(&desc[ROM_DUALBOOT_SB3_TAG_PREFIX_LEN]);
+    unit = hex_byte(&desc[ROM_DUALBOOT_SB3_TAG_PREFIX_LEN + 2U]);
+    first = (uint64_t)block0 + ((uint64_t)(uint32_t)setup * block_size);
+    if (setup < 0 || unit <= 0 || block_size == 0U || block0 < ROM_DUALBOOT_SB3_HDR_SIZE ||
+        first > SB3_UNIT_MAX || ((uint64_t)(uint32_t)unit * block_size) > SB3_UNIT_MAX) {
+        EL2GO_DBG_PRINTF(ERROR, "ROM dual boot: invalid SB3 layout tag\n");
+        return FWUAL_ERR_VERIFY;
+    }
+
+    s_rb.sb3_tagged = true;
+    s_rb.sb3_unit = (uint32_t)unit * block_size;
+    s_rb.sb3_left = (uint64_t)block0 + ((uint64_t)block_count * block_size);
+    s_rb.sb3_need = (uint32_t)((first < s_rb.sb3_left) ? first : s_rb.sb3_left);
+    return FWUAL_OK;
+}
+
+/* Tagged container: collect data into s_buf and feed each complete part. */
+static fwual_result_t sb3_feed_tagged(const uint8_t *data, uint32_t len)
+{
+    fwual_result_t r = FWUAL_OK;
+
+    while (len > 0U && r == FWUAL_OK) {
+        uint32_t n = s_rb.sb3_need - s_rb.buf_len;
+
+        if (s_rb.sb3_need == 0U) {
+            return FWUAL_ERR_VERIFY; /* more data than the container holds */
+        }
+        n = (n < len) ? n : len;
+        (void)memcpy(&s_buf[s_rb.buf_len], data, n);
+        s_rb.buf_len += n;
+        data += n;
+        len -= n;
+        if (s_rb.buf_len == s_rb.sb3_need) {
+            r = sb3_pump(s_buf, s_rb.buf_len);
+            s_rb.sb3_left -= s_rb.buf_len;
+            s_rb.buf_len = 0U;
+            s_rb.sb3_need =
+                (uint32_t)((s_rb.sb3_left < s_rb.sb3_unit) ? s_rb.sb3_left : s_rb.sb3_unit);
+        }
+    }
+    return r;
+}
+
+/* SB3 data: the header is collected first, then the container is fed (tagged or not). */
+static fwual_result_t sb3_write(const uint8_t *data, uint32_t len)
+{
+    fwual_result_t r = FWUAL_OK;
+
+    if (!s_rb.sb3_header_done) {
+        uint32_t n = ROM_DUALBOOT_SB3_HDR_SIZE - s_rb.buf_len;
+
+        n = (n < len) ? n : len;
+        (void)memcpy(&s_buf[s_rb.buf_len], data, n);
+        s_rb.buf_len += n;
+        data += n;
+        len -= n;
+        if (s_rb.buf_len < ROM_DUALBOOT_SB3_HDR_SIZE) {
+            return FWUAL_OK;
+        }
+        r = sb3_plan();
+        if (r != FWUAL_OK) {
+            return r;
+        }
+        if (!s_rb.sb3_tagged) {
+            r = sb3_pump(s_buf, s_rb.buf_len);
+            s_rb.buf_len = 0U;
+            if (r != FWUAL_OK) {
+                return r;
+            }
+        }
+    }
+    if (len == 0U) {
+        return FWUAL_OK;
+    }
+    return s_rb.sb3_tagged ? sb3_feed_tagged(data, len) : sb3_pump(data, len);
+}
+
+static fwual_result_t package_write(const uint8_t *data, uint32_t len)
+{
+    return (s_rb.format == FORMAT_SB3) ? sb3_write(data, len) : mbi_write(data, len);
+}
+
+/* Decide the package format from the first bytes collected in s_buf and pass them on. */
 static fwual_result_t select_format(void)
 {
-    if (s_rb.head_len == MAGIC_LEN && read_le32(s_rb.head) == ROM_DUALBOOT_SB3_MAGIC) {
+    uint32_t n = s_rb.buf_len;
+
+    s_rb.buf_len = 0U;
+    if (n == MAGIC_LEN && read_le32(s_buf) == ROM_DUALBOOT_SB3_MAGIC) {
+        uint8_t magic[MAGIC_LEN];
+
         s_rb.format = FORMAT_SB3;
         if (rom_dualboot_port_sb3_init() != ROM_DUALBOOT_OK) {
             return FWUAL_ERR_PLATFORM;
         }
-    } else {
-        s_rb.format = FORMAT_MBI;
+        (void)memcpy(magic, s_buf, MAGIC_LEN);
+        return sb3_write(magic, MAGIC_LEN);
     }
-    return package_write(s_rb.head, s_rb.head_len);
+    s_rb.format = FORMAT_MBI;
+    return mbi_write(s_buf, n);
 }
 
 /* Copy the FCB of the running image into the target header (MBI mode). */
@@ -248,8 +421,15 @@ fwual_result_t fwual_backend_init(void)
         EL2GO_DBG_PRINTF(ERROR, "ROM dual boot: port init failed\n");
         return FWUAL_ERR_PLATFORM;
     }
+    /* The flash erase unit comes from the port (power of two); the image areas must start on it. */
+    s_rb.sector_size = rom_dualboot_port_sector_size();
+    if (s_rb.sector_size == 0U || (s_rb.sector_size & (s_rb.sector_size - 1U)) != 0U) {
+        EL2GO_DBG_PRINTF(ERROR, "ROM dual boot: invalid flash sector size %u\n", s_rb.sector_size);
+        return FWUAL_ERR_PLATFORM;
+    }
     s_rb.image_offset = rom_dualboot_port_image_offset();
-    if (s_rb.image_offset <= s_rb.layout->header_size) {
+    if (s_rb.image_offset <= s_rb.layout->header_size ||
+        (s_rb.image_offset % s_rb.sector_size) != 0U) {
         EL2GO_DBG_PRINTF(ERROR, "ROM dual boot: dual-image boot not enabled\n");
         return FWUAL_ERR_PLATFORM;
     }
@@ -316,12 +496,16 @@ fwual_result_t fwual_backend_prepare_slot(const fwual_image_desc_t *desc, uint32
         return FWUAL_ERR_UNSUPPORTED;
     }
 
-    /* Erase the whole target area, header (with the version word) included. */
-    for (uint32_t off = 0U; off < s_rb.image_offset; off += ERASE_STEP) {
-        uint32_t n = s_rb.image_offset - off;
+    /* Erase the header (FCB, version word, IPED configuration) and the space of the image. Data
+     * behind it is not part of any image the ROM checks or decrypts. */
+    const uint32_t erase_len = erase_length(desc->size);
+    /* At least one sector per call: ERASE_STEP rounded up to whole sectors. */
+    const uint32_t step = (uint32_t)round_up(ERASE_STEP, s_rb.sector_size);
 
-        n = (n < ERASE_STEP) ? n : ERASE_STEP;
-        n = (n + SECTOR_SIZE - 1U) & ~(SECTOR_SIZE - 1U);
+    for (uint32_t off = 0U; off < erase_len; off += step) {
+        uint32_t n = erase_len - off;
+
+        n = (n < step) ? n : step;
         if (rom_dualboot_port_erase(area_base(target) + off, n) != ROM_DUALBOOT_OK) {
             EL2GO_DBG_PRINTF(ERROR, "ROM dual boot: erase failed at 0x%x\n", off);
             return FWUAL_ERR_IO;
@@ -357,27 +541,17 @@ uint32_t fwual_backend_slot_size(uint32_t slot)
     return capacity();
 }
 
-fwual_result_t fwual_backend_write(uint32_t slot, uint64_t offset, const uint8_t *data, size_t len)
+/* Package data of one fwual_write() call (see fwual_backend_write()). */
+static fwual_result_t write_package(const uint8_t *data, size_t len)
 {
     fwual_result_t r = FWUAL_OK;
 
-    (void)slot;
-    (void)offset; /* the core enforces sequential writes */
-
-    if (!s_rb.reserved) {
-        return FWUAL_ERR_INVALID_STATE;
-    }
-    if (s_rb.format == FORMAT_SB3 && s_rb.sb3_status == ROM_DUALBOOT_OK) {
-        /* Data after a completed SB3 container is not part of the package. */
-        return FWUAL_ERR_VERIFY;
-    }
-
     if (s_rb.format == FORMAT_UNKNOWN) {
-        while (len > 0U && s_rb.head_len < MAGIC_LEN) {
-            s_rb.head[s_rb.head_len++] = *data++;
+        while (len > 0U && s_rb.buf_len < MAGIC_LEN) {
+            s_buf[s_rb.buf_len++] = *data++;
             len--;
         }
-        if (s_rb.head_len < MAGIC_LEN) {
+        if (s_rb.buf_len < MAGIC_LEN) {
             return FWUAL_OK;
         }
         r = select_format();
@@ -389,6 +563,28 @@ fwual_result_t fwual_backend_write(uint32_t slot, uint64_t offset, const uint8_t
     return (len > 0U) ? package_write(data, (uint32_t)len) : FWUAL_OK;
 }
 
+fwual_result_t fwual_backend_write(uint32_t slot, uint64_t offset, const uint8_t *data, size_t len)
+{
+    fwual_result_t r = FWUAL_OK;
+
+    (void)slot;
+    (void)offset; /* the core enforces sequential writes */
+
+    if (!s_rb.reserved) {
+        return FWUAL_ERR_INVALID_STATE;
+    }
+    /* After a failure the stream position of the ROM loader or the flash is unknown: a retry of
+     * the same data could be fed twice. */
+    if (s_rb.failed) {
+        return FWUAL_ERR_INVALID_STATE;
+    }
+    r = write_package(data, len);
+    if (r != FWUAL_OK) {
+        s_rb.failed = true;
+    }
+    return r;
+}
+
 fwual_result_t fwual_backend_finalize(uint32_t slot, uint64_t expected_size)
 {
     fwual_result_t r = FWUAL_OK;
@@ -396,6 +592,9 @@ fwual_result_t fwual_backend_finalize(uint32_t slot, uint64_t expected_size)
     (void)slot;
     (void)expected_size;
 
+    if (s_rb.failed) {
+        return FWUAL_ERR_INVALID_STATE;
+    }
     if (s_rb.format == FORMAT_UNKNOWN) {
         r = select_format(); /* image shorter than the format magic: MBI */
         if (r != FWUAL_OK) {
@@ -404,9 +603,12 @@ fwual_result_t fwual_backend_finalize(uint32_t slot, uint64_t expected_size)
     }
 
     if (s_rb.format == FORMAT_SB3) {
-        /* The container must be complete: the loader reports more data otherwise. */
-        if (s_rb.sb3_status != ROM_DUALBOOT_OK ||
-            rom_dualboot_port_sb3_finalize() != ROM_DUALBOOT_OK) {
+        /* A pump result of OK only means the data were consumed: the container is complete when
+         * the header was read, every planned part was fed (tagged) and the loader finishes. */
+        bool fed = s_rb.sb3_header_done &&
+                   (!s_rb.sb3_tagged || (s_rb.sb3_left == 0U && s_rb.buf_len == 0U));
+
+        if (!fed || rom_dualboot_port_sb3_finalize() != ROM_DUALBOOT_OK) {
             EL2GO_DBG_PRINTF(ERROR, "ROM dual boot: SB3 container incomplete or rejected\n");
             return FWUAL_ERR_VERIFY;
         }
@@ -426,9 +628,11 @@ fwual_result_t fwual_backend_finalize(uint32_t slot, uint64_t expected_size)
 
 fwual_result_t fwual_backend_read(uint32_t slot, uint64_t offset, uint8_t *buf, size_t len)
 {
-    uint32_t src = area_base(slot & 1U) + s_rb.layout->header_size + (uint32_t)offset;
-
-    return map_io(rom_dualboot_port_read(src, buf, (uint32_t)len));
+    if (offset > capacity() || len > (capacity() - offset)) {
+        return FWUAL_ERR_INVALID_PARAM;
+    }
+    return map_io(rom_dualboot_port_read(
+        area_base(slot & 1U) + s_rb.layout->header_size + (uint32_t)offset, buf, (uint32_t)len));
 }
 
 bool fwual_backend_hash_on_write(void)
@@ -477,7 +681,8 @@ fwual_result_t fwual_backend_verify_platform(uint32_t slot)
         return FWUAL_OK; /* the ROM loader authenticated the container */
     }
 #ifdef CONFIG_FWUAL_ROM_DUALBOOT_ACCEPT_PLAIN_IMAGES
-    /* Test applications only: the contract suites write payloads without an MBI header. */
+    /* Test applications only (the symbol is defined only in test application Kconfig files): the
+     * contract suites write payloads without an MBI header. */
     return FWUAL_OK;
 #else
     return check_mbi_header();
@@ -507,14 +712,14 @@ fwual_result_t fwual_backend_activate_image(fwual_image_id_t image_id)
         return r;
     }
 
+    /* From here on the target may be bootable (also after a failed or partial write), so a
+     * rollback must erase its header. */
+    s_rb.activated = true;
     put_le32(word, rom_dualboot_port_version_encode(version));
     r = map_io(rom_dualboot_port_write(area_base(s_rb.target) + s_rb.layout->version_offset, word,
                                        sizeof(word)));
     if (r == FWUAL_OK) {
         r = map_io(rom_dualboot_port_flush());
-    }
-    if (r == FWUAL_OK) {
-        s_rb.activated = true;
     }
     return r;
 }
@@ -535,7 +740,7 @@ fwual_result_t fwual_backend_rollback_slot(uint32_t slot)
     (void)slot;
     if (s_rb.activated) {
         /* Armed but not rebooted: erase the target header so the ROM cannot boot it. */
-        uint32_t hdr = (s_rb.layout->header_size + SECTOR_SIZE - 1U) & ~(SECTOR_SIZE - 1U);
+        uint32_t hdr = (uint32_t)round_up(s_rb.layout->header_size, s_rb.sector_size);
 
         r = map_io(rom_dualboot_port_erase(area_base(s_rb.target), hdr));
         if (r != FWUAL_OK) {
@@ -554,7 +759,7 @@ fwual_result_t fwual_backend_rollback_slot(uint32_t slot)
 
 fwual_result_t fwual_backend_rollback_running(fwual_state_t state)
 {
-    /* The ROM has no revert of a valid image: once the new image runs it stays (plan D-3). After
+    /* The ROM has no revert of a valid image: once the new image runs it stays (no test boot). After
      * a ROM fallback the old image already runs, so rollback is bookkeeping only. */
     if (state == FWUAL_STATE_WAITING_CONFIRM || state == FWUAL_STATE_ACTIVE) {
         return FWUAL_ERR_UNSUPPORTED;

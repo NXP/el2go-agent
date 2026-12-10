@@ -35,21 +35,39 @@
 #define ROM_DUALBOOT_FAKE_MAX_IMAGE_OFFSET 0x40000UL
 /* Program page size of the fake flash. */
 #define ROM_DUALBOOT_FAKE_PAGE_SIZE 256UL
-/* Erase sector size of the fake flash. */
+/* Default erase sector size of the fake flash (see rom_dualboot_fake_set_sector_size()). */
 #define ROM_DUALBOOT_FAKE_SECTOR_SIZE 0x1000UL
 
-/* Fake SB3 container layout used by the tests (not the real SB3.1 format):
- * [0..3] "sbv3", [4..7] total container length (LE), [8..11] payload length (LE),
- * [12..15] reserved, [16..] payload. On success the fake loader erases the target image area,
- * loads the payload at target + header size and copies the running FCB, like the
- * commands of a real update container. It never writes the version word. */
-#define ROM_DUALBOOT_FAKE_SB3_HEADER_SIZE 16UL
+/* Fake SB3 container: a real SB3.1 block 0 header (see rom_dualboot_port.h) in a block 0 of
+ * ROM_DUALBOOT_FAKE_SB3_BLOCK0_LEN bytes, followed by data blocks of
+ * ROM_DUALBOOT_FAKE_SB3_BLOCK_SIZE bytes (RW61x sizes). The first setup blocks carry no payload,
+ * every further block carries ROM_DUALBOOT_FAKE_SB3_BLOCK_DATA payload bytes at
+ * ROM_DUALBOOT_FAKE_SB3_BLOCK_HDR. The payload length and the setup block count are stored in
+ * the (fake) certificate block. Nothing is encrypted or signed. When the container is complete,
+ * the fake erases the target image area, programs the payload at target + header size and copies
+ * the running FCB into the target header (the effect of an update container). It never writes
+ * the version word. */
+#define ROM_DUALBOOT_FAKE_SB3_BLOCK0_LEN 364UL
+#define ROM_DUALBOOT_FAKE_SB3_BLOCK_SIZE 292UL
+#define ROM_DUALBOOT_FAKE_SB3_BLOCK_HDR 36UL
+#define ROM_DUALBOOT_FAKE_SB3_BLOCK_DATA 256UL
+/* Container size for payload_len payload bytes after setup_blocks setup blocks. */
+#define ROM_DUALBOOT_FAKE_SB3_SIZE(payload_len, setup_blocks)                      \
+    (ROM_DUALBOOT_FAKE_SB3_BLOCK0_LEN +                                            \
+     ((setup_blocks) + (((payload_len) + ROM_DUALBOOT_FAKE_SB3_BLOCK_DATA - 1UL) / \
+                        ROM_DUALBOOT_FAKE_SB3_BLOCK_DATA)) *                       \
+         ROM_DUALBOOT_FAKE_SB3_BLOCK_SIZE)
+/* Number of pump call sizes recorded (rom_dualboot_fake_sb3_pump_size()). */
+#define ROM_DUALBOOT_FAKE_SB3_MAX_PUMPS 4096U
 
 /* Errors the fake SB3 loader can be told to report. */
 typedef enum {
     ROM_DUALBOOT_FAKE_SB3_OK = 0,
     ROM_DUALBOOT_FAKE_SB3_FAIL_SIGNATURE,
     ROM_DUALBOOT_FAKE_SB3_FAIL_ROLLBACK,
+    /* Report success for every consumed part, also before the container is complete; the backend
+     * may only rely on finalize for completeness. */
+    ROM_DUALBOOT_FAKE_SB3_OK_PER_PART,
 } rom_dualboot_fake_sb3_mode_t;
 
 /* Erase the whole fake flash, set dual-image boot with image_offset (0 = disabled), running
@@ -59,6 +77,10 @@ void rom_dualboot_fake_reset(uint32_t image_offset);
 /* Use another image area layout until the next rom_dualboot_fake_reset() (which restores the
  * RW61x default). Returns false for an inconsistent layout. */
 bool rom_dualboot_fake_set_layout(const rom_dualboot_layout_t *layout);
+
+/* Use another erase sector size (power of two, >= ROM_DUALBOOT_FAKE_SECTOR_SIZE, dividing the image
+ * offset) until the next rom_dualboot_fake_reset(). Returns false for an invalid size. */
+bool rom_dualboot_fake_set_sector_size(uint32_t sector_size);
 
 /* Select which image the fake reports as running. */
 void rom_dualboot_fake_set_running(uint32_t image_index);
@@ -101,15 +123,23 @@ void rom_dualboot_fake_power_cut_after(uint32_t budget);
 /* SB3 behaviour for the next container. */
 void rom_dualboot_fake_sb3_set_mode(rom_dualboot_fake_sb3_mode_t mode);
 
-/* Build a fake SB3 container into buf (size must be >= ROM_DUALBOOT_FAKE_SB3_HEADER_SIZE +
- * payload_len). Returns the container length. */
+/* Build an untagged fake SB3 container (no setup blocks, empty description) into buf. Returns
+ * the container length, 0 if size is too small. */
 uint32_t rom_dualboot_fake_sb3_build(uint8_t *buf, uint32_t size, const uint8_t *payload,
                                      uint32_t payload_len);
+
+/* Build a fake SB3 container with setup_blocks setup blocks and the given 16-byte description
+ * (NULL = all zero). Returns the container length, 0 if size is too small. */
+uint32_t rom_dualboot_fake_sb3_build_ex(uint8_t *buf, uint32_t size, const uint8_t *payload,
+                                        uint32_t payload_len, uint32_t setup_blocks,
+                                        const char *description);
 
 /* Counters for assertions. */
 uint32_t rom_dualboot_fake_erase_calls(void);
 uint32_t rom_dualboot_fake_bytes_programmed(void);
 uint32_t rom_dualboot_fake_sb3_pump_calls(void);
+/* Length passed to the n-th pump call since the last reset (0 if not recorded). */
+uint32_t rom_dualboot_fake_sb3_pump_size(uint32_t n);
 
 /* true if the byte range of the physical flash is fully erased (0xFF). */
 bool rom_dualboot_fake_is_erased(uint32_t offset, uint32_t len);
