@@ -1,0 +1,34 @@
+# Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+config FWUAL_ROM_DUALBOOT_ERASE_STEP
+    hex "Erase step of the target image area"
+    default 0x10000
+    range 0x1000 0x400000
+    help
+      Bytes erased per ROM call while preparing the target image area
+      (multiple of 4 KB). Interrupts are off during a call: about 250 ms
+      for 64 KB on RW61x. Other threads run between two calls.
+
+config FWUAL_ROM_DUALBOOT_ERASE_YIELD_MS
+    int "Sleep between two erase calls (ms)"
+    default 20
+    help
+      Time given to other threads (e.g. the network stack) after each
+      erase call.
+
+config FWUAL_ROM_DUALBOOT_SB3_UNIT_MAX
+    hex "Largest SB3 part fed at once"
+    default 0x2000
+    range 0x1000 0x10000
+    help
+      Size of the buffer that collects one part of a tagged SB3 container
+      before it is fed to the ROM SB3 loader. Containers whose tag asks
+      for larger parts are rejected.
+
+config FWUAL_ROM_DUALBOOT_RW61X_ARENA_SIZE
+    hex "RAM for the RW61x ROM API"
+    default 0x6000
+    depends on SOC_SERIES_RW6XX
+    help
+      Work memory handed to the ROM API (iap_api_init()).

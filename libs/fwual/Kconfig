@@ -17,6 +17,18 @@ config FWUAL_BACKEND_MCUBOOT
       Images are written to the MCUboot secondary slots and activated with
       a test swap; fwual_confirm() makes the swap permanent.
 
+config FWUAL_BACKEND_ROM_DUALBOOT
+    bool "ROM dual-image boot"
+    depends on SOC_SERIES_RW6XX && !BOOTLOADER_MCUBOOT && !BUILD_WITH_TFM
+    depends on FLASH && NVS
+    help
+      The boot ROM boots the image area with the higher valid version and
+      falls back to the other area if the selected image fails its check.
+      Updates go to the area that is not running, as MBI or SB3 package;
+      SB3 with IPED needs containers from the EL2GO SB3 generator.
+      fwual_confirm() only records the state: the ROM cannot revert a
+      valid image.
+
 config FWUAL_BACKEND_NONE
     bool "None"
     help
@@ -36,4 +48,8 @@ config FWUAL_CORE
 
 if FWUAL_BACKEND_MCUBOOT
 source "${ZEPHYR_NXP_IOT_AGENT_MODULE_DIR}/libs/fwual/mcuboot/Kconfig"
+endif
+
+if FWUAL_BACKEND_ROM_DUALBOOT
+source "${ZEPHYR_NXP_IOT_AGENT_MODULE_DIR}/libs/fwual/rom_dualboot/Kconfig"
 endif

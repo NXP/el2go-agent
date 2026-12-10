@@ -95,6 +95,7 @@ else()
         add_subdirectory(src/osal)
     endif()
 
-    # Backend: implements the hooks of fwual_backend.h.
+    # Backend: implements the hooks of fwual_backend.h (exactly one is selected).
     add_subdirectory(mcuboot)
+    add_subdirectory(rom_dualboot)
 endif()
