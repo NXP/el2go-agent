@@ -471,13 +471,15 @@ config EL2GO_OTA_ADV_TIME_SYNC_RETRY_DELAY_MS
 config EL2GO_SIGN_USING_NXPIMAGE
     bool "Sign s/ns binaries using nxpimage"
     help
-        Sign s/ns binaries using SPSDK nxpimage tool.
+        Sign s/ns binaries using SPSDK nxpimage tool. Without TF-M, the image
+        started by the boot ROM is signed: the application, or the bootloader
+        when one is used.
 
 config EL2GO_PRIVATE_KEY
     string "Private key input"
     depends on EL2GO_SIGN_USING_NXPIMAGE
     help
-        Private key input to sign merged s/ns image.
+        Private key input to sign the image.
 
 config EL2GO_CERT_BLOCK
     string "Certificate file"

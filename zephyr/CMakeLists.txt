@@ -336,10 +336,28 @@ if(CONFIG_EL2GO_MBEDTLS_DEBUG_ENABLE)
     zephyr_compile_definitions(EL2GO_MBEDTLS_DEBUG_ENABLE)
 endif()
 
-# Sign image using SPSDK 'nxpimage' tool
+# Sign image using SPSDK 'nxpimage' tool: the TF-M merged image on the /ns
+# boards, else the image with the RW61x boot header (the application, or the
+# MCUboot image when MCUboot is used)
 if(CONFIG_EL2GO_SIGN_USING_NXPIMAGE OR(DEFINED ENV{CONFIG_EL2GO_SIGN_USING_NXPIMAGE}
-    AND "$ENV{CONFIG_EL2GO_SIGN_USING_NXPIMAGE}" STREQUAL "y")
-    AND("${BOARD}/${BOARD_QUALIFIERS}" STREQUAL "rd_rw612_bga/rw612/ns"
-    OR "${BOARD}/${BOARD_QUALIFIERS}" STREQUAL "frdm_rw612/rw612/ns"))
-    include(${CMAKE_CURRENT_LIST_DIR}/sign_s_ns/cmake/sign_s_ns.cmake)
+    AND "$ENV{CONFIG_EL2GO_SIGN_USING_NXPIMAGE}" STREQUAL "y"))
+    if("${BOARD}/${BOARD_QUALIFIERS}" STREQUAL "rd_rw612_bga/rw612/ns"
+        OR "${BOARD}/${BOARD_QUALIFIERS}" STREQUAL "frdm_rw612/rw612/ns"
+        OR(("${BOARD}" STREQUAL "rd_rw612_bga" OR "${BOARD}" STREQUAL "frdm_rw612")
+        AND CONFIG_NXP_RW6XX_BOOT_HEADER))
+        include(${CMAKE_CURRENT_LIST_DIR}/sign_s_ns/cmake/sign_s_ns.cmake)
+    elseif("${BOARD}" STREQUAL "rd_rw612_bga" OR "${BOARD}" STREQUAL "frdm_rw612")
+        # Without the boot header (MCUboot builds) the MCUboot image is signed
+        # instead. It only sees the options as environment variables or as
+        # mcuboot_CONFIG_* sysbuild arguments, not this image's Kconfig.
+        if("$ENV{CONFIG_EL2GO_SIGN_USING_NXPIMAGE}" STREQUAL "y")
+            message(STATUS "nxpimage: image without RW61x boot header not signed")
+        else()
+            message(WARNING "nxpimage: this image has no RW61x boot header and is "
+                "not signed. To sign the MCUboot image, set the signing options as "
+                "environment variables or pass "
+                "-Dmcuboot_CONFIG_EL2GO_SIGN_USING_NXPIMAGE=y and the key and "
+                "certificate block options.")
+        endif()
+    endif()
 endif()

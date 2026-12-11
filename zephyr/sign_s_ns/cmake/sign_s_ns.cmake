@@ -6,6 +6,7 @@
 #
 # It builds signed binaries using nxpimage as a post-processing step
 # after zephyr/zephyr.bin(SPE) and tfm_s.bin(NSPE) are created in the build directory.
+# Images with the RW61x boot header (no TF-M) are signed by sign_plain() below.
 #
 # Important Note: Make sure SPSDK is in the PATH.
 #
@@ -51,6 +52,12 @@ function(sign_s_ns)
         set(CERT_BLOCK ${CONFIG_EL2GO_CERT_BLOCK})
     endif()
 
+    # Images with the RW61x boot header (no TF-M) are signed on their own
+    if(CONFIG_NXP_RW6XX_BOOT_HEADER AND NOT CONFIG_BUILD_WITH_TFM)
+        sign_plain(${PRIVATE_KEY} ${CERT_BLOCK})
+        return()
+    endif()
+
     # Addresses and values
     set(FCB_SIZE "0xC00")
     set(PADDING_SIZE "0x400")
@@ -88,6 +95,45 @@ function(sign_s_ns)
         ${CMAKE_BINARY_DIR}/zephyr/zephyr.hex)
 
     set_property(TARGET runners_yaml_props_target PROPERTY hex_file ${CMAKE_BINARY_DIR}/zephyr/zephyr.hex)
+endfunction()
+
+# Sign an image that carries the RW61x boot header (frdm_rw612 / rd_rw612_bga
+# without TF-M, or the MCUboot image of such a build). zephyr.bin and zephyr.hex
+# are replaced by the signed image; zephyr_mbi.bin holds the signed MBI without
+# the boot header.
+function(sign_plain PRIVATE_KEY CERT_BLOCK)
+    set(LOAD_OFFSET "0x0")
+    if(DEFINED CONFIG_FLASH_LOAD_OFFSET)
+        set(LOAD_OFFSET ${CONFIG_FLASH_LOAD_OFFSET})
+    endif()
+    math(EXPR LOAD_ADDRESS "${CONFIG_FLASH_BASE_ADDRESS} + ${LOAD_OFFSET}"
+        OUTPUT_FORMAT HEXADECIMAL)
+    math(EXPR EXEC_ADDRESS "${LOAD_ADDRESS} + ${CONFIG_IMAGE_VECTOR_TABLE_OFFSET}"
+        OUTPUT_FORMAT HEXADECIMAL)
+
+    set(IMAGE_BIN "${CMAKE_BINARY_DIR}/zephyr/zephyr.bin")
+    set(IMAGE_HEX "${CMAKE_BINARY_DIR}/zephyr/zephyr.hex")
+
+    set_property(GLOBAL APPEND PROPERTY extra_post_build_commands
+        COMMAND ${CMAKE_COMMAND}
+        -DINPUT_BIN:INTERNAL=${IMAGE_BIN}
+        -DMBI_BIN:INTERNAL=${CMAKE_BINARY_DIR}/zephyr/zephyr_mbi.bin
+        -DWORK_DIR:INTERNAL=${CMAKE_BINARY_DIR}/zephyr/sign_plain
+        -DHEADER_SIZE:INTERNAL=${CONFIG_IMAGE_VECTOR_TABLE_OFFSET}
+        -DEXEC_ADDRESS:INTERNAL=${EXEC_ADDRESS}
+        -DCONFIG_EL2GO_PRIVATE_KEY:INTERNAL=${PRIVATE_KEY}
+        -DCONFIG_EL2GO_CERT_BLOCK:INTERNAL=${CERT_BLOCK}
+        -P ${CMAKE_CURRENT_LIST_DIR}/sign_plain.cmake)
+
+    set_property(GLOBAL APPEND PROPERTY extra_post_build_commands
+        COMMAND ${CMAKE_OBJCOPY}
+        -I binary
+        -O ihex
+        --change-addresses=${LOAD_ADDRESS}
+        ${IMAGE_BIN}
+        ${IMAGE_HEX})
+
+    set_property(TARGET runners_yaml_props_target PROPERTY hex_file ${IMAGE_HEX})
 endfunction()
 
 sign_s_ns()
