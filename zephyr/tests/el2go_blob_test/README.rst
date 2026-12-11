@@ -99,8 +99,9 @@ Prepare the Tests
       From the created template all the fields can be deleted, except:
       - family: leave the value defined in template
       - useIsk: should be set to false
-      - signPrivateKey: path to the PEM file including the OEM FW authentication key (same file as defined in CONFIG_EL2GO_PRIVATE_KEY)
       - rootCertificateXFile: 4 variables with X ranging from 0 to 3 which should include path to the 4 PEM certificates corresponding OEM FW authentication key
+      - mainRootCertId: index (0 to 3) of the root certificate that matches the key in CONFIG_EL2GO_PRIVATE_KEY
+      - containerOutputFile: path where nxpimage writes the binary certificate block (required by SPSDK 3.x)
     For more details about the keys/certificates described in the readme, always refer to the Application Note AN13813 "Secure boot on RW61x"
     There are 2 ways to define the variables and allow Zephyr build command to automatically merge and sign the image:
     1. In prj.conf file:
