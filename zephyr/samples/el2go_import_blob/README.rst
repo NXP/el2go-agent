@@ -208,9 +208,27 @@ Prepare the Demo
        Please set them to same value as you would in prj.conf file.
 
     In case both are set, the variables in the prj.conf will take precedence.
-    The automated signing is only performed for the ``frdm_rw612/rw612/ns`` and ``rd_rw612_bga/rw612/ns`` board targets.
+    The automated signing is performed for the ``frdm_rw612/rw612/ns`` and ``rd_rw612_bga/rw612/ns`` board targets as
+    described above, and for the ``frdm_rw612`` and ``rd_rw612_bga`` board targets without TF-M.
 
-    The automated image signing process supports both BL2 enabled and BL2 disabled modes.
+    [Without TF-M] The same variables sign the image that the boot ROM starts, which carries the RW61x boot header:
+
+    1. The boot header (the first 4 KB, up to the image vector table) is removed from the image
+    2. The rest is signed with the OEM FW authentication key as a master boot image (execution address: flash base +
+       load offset + 0x1000, typically 0x18001000)
+    3. The boot header is put back in front of the signed image
+
+    ``zephyr/zephyr.bin`` and ``zephyr/zephyr.hex`` are replaced by the signed image; ``zephyr/zephyr_mbi.bin`` holds
+    the signed image without the boot header. When MCUboot is used (sysbuild), the application has no boot header and
+    is not signed by this step: the MCUboot image is signed instead, and MCUboot verifies the application with its own
+    key. The MCUboot image does not see the application's prj.conf: set the variables as environment variables or
+    pass them to the MCUboot image, e.g. ``-Dmcuboot_CONFIG_EL2GO_SIGN_USING_NXPIMAGE=y``,
+    ``-Dmcuboot_CONFIG_EL2GO_PRIVATE_KEY=\"PATH_TO_YOUR_KEY_PEM_FILE\"`` and
+    ``-Dmcuboot_CONFIG_EL2GO_CERT_BLOCK=\"PATH_TO_YOUR_CERTIFICATE_YML_FILE\"``. Once signing is enabled, the build
+    fails if SPSDK, the key or the certificate block is missing; this also applies to builds without TF-M and to
+    MCUboot builds when the environment variables are set.
+
+    [TF-M] The automated image signing process supports both BL2 enabled and BL2 disabled modes.
     When BL2 is enabled, the signature is calculated and appended by the SPSDK image tool to the merged image, which includes the BL2, SPE, and NSPE images.
     When BL2 is disabled, only the SPE and NSPE images are merged before the signature is computed and appended.
 
