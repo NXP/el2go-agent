@@ -320,7 +320,7 @@ fwual_result_t fwual_backend_finalize(uint32_t slot_index, uint64_t expected_siz
     /*
      * Delta updates are not supported on this backend (supports_delta == false).
      * For FWUAL_UPDATE_FULL: the secondary slot is fully written and erased
-     * during prepare. No additional flash operations are required here —
+     * during prepare. No additional flash operations are required here -
      * MCUBoot will verify and swap on next boot.
      */
 

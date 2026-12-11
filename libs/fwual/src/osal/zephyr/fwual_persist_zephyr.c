@@ -65,7 +65,7 @@ fwual_result_t fwual_persist_read_state(fwual_update_state_t *out_state)
 
     rc = nvs_read(&s_nvs_fs, FWUAL_NVS_KEY_STATE, out_state, sizeof(*out_state));
     if (rc == -ENOENT) {
-        /* First boot — no persisted state. */
+        /* First boot - no persisted state. */
         *out_state = FWUAL_UPDATE_STATE_IDLE;
         result = FWUAL_OK;
         goto exit;

@@ -35,7 +35,7 @@ typedef struct {
     size_t remaining;    /* Number of bytes still to be read. */
 } fwual_sha_fetch_ctx_t;
 
-/*  Internal state — single static instance */
+/*  Internal state - single static instance */
 
 static fwual_internal_state_t s_fwual_state;
 
@@ -107,7 +107,7 @@ __export fwual_result_t fwual_init(void)
         EL2GO_DBG_PRINTF(INFO, "Post-reboot: state transitioned to %d.\n", (int)boot_state);
     }
 
-    /* Cache capabilities once — time-invariant for this boot. */
+    /* Cache capabilities once - time-invariant for this boot. */
     fwual_backend_get_caps(&s_fwual_state.caps);
 
     s_fwual_state.initialized = true;
@@ -137,7 +137,7 @@ __export fwual_result_t fwual_get_caps(fwual_caps_t *out_caps)
         goto exit;
     }
 
-    /* Serve from cache — populated once at fwual_init(). */
+    /* Serve from cache - populated once at fwual_init(). */
     *out_caps = s_fwual_state.caps;
 
     result = FWUAL_OK;
@@ -211,7 +211,7 @@ __export fwual_result_t fwual_close_session(fwual_session_t *session)
         goto exit;
     }
 
-    /* Persist IDLE before releasing slots — NVS write must precede in-memory update. */
+    /* Persist IDLE before releasing slots - NVS write must precede in-memory update. */
     result = fwual_persist_write_state(FWUAL_UPDATE_STATE_IDLE);
     if (result != FWUAL_OK) {
         EL2GO_DBG_PRINTF(ERROR, "fwual_persist_write_state(IDLE) failed during close: %d\n",
@@ -229,7 +229,7 @@ __export fwual_result_t fwual_close_session(fwual_session_t *session)
             if (result != FWUAL_OK) {
                 EL2GO_DBG_PRINTF(ERROR, "fwual_backend_cancel_slot(%u) failed during close: %d\n",
                                  slot->slot_index, (int)result);
-                /* Continue — close must not leave session half-open. */
+                /* Continue - close must not leave session half-open. */
             } else {
                 EL2GO_DBG_PRINTF(INFO, "Slot %u released during close.\n", slot->slot_index);
             }
@@ -282,7 +282,7 @@ __export fwual_result_t fwual_prepare_image(fwual_session_t *session,
         goto exit;
     }
 
-    /* Check for duplicate image_id — skip cancelled entries. */
+    /* Check for duplicate image_id - skip cancelled entries. */
     image_count = s_fwual_state.session.image_count;
     for (i = 0U; i < image_count; i++) {
         if (!s_fwual_state.session.images[i].cancelled &&
@@ -490,7 +490,7 @@ __export fwual_result_t fwual_write(fwual_session_t *session, fwual_image_id_t i
         goto exit;
     }
 
-    /* 4. Sequential write enforcement — use cached caps, no function call overhead. */
+    /* 4. Sequential write enforcement - use cached caps, no function call overhead. */
     if (s_fwual_state.caps.requires_sequential_writes) {
         if (offset != slot->next_expected_offset) {
             EL2GO_DBG_PRINTF(ERROR, "Write out of order: image_id=%u expected=%llu got=%llu\n",
@@ -510,7 +510,7 @@ __export fwual_result_t fwual_write(fwual_session_t *session, fwual_image_id_t i
         goto exit;
     }
 
-    /* 6. Alignment check — use cached caps. */
+    /* 6. Alignment check - use cached caps. */
     if (s_fwual_state.caps.write_alignment > 1U &&
         (len % (size_t)s_fwual_state.caps.write_alignment) != 0U) {
         EL2GO_DBG_PRINTF(ERROR, "Write alignment violation: image_id=%u len=%zu alignment=%u\n",
@@ -592,7 +592,7 @@ __export fwual_result_t fwual_finalize_image(fwual_session_t *session, fwual_ima
         goto exit;
     }
 
-    /* 4. Completeness check — use < to tolerate alignment padding on last chunk. */
+    /* 4. Completeness check - use < to tolerate alignment padding on last chunk. */
     if (slot->bytes_written < slot->desc.size) {
         EL2GO_DBG_PRINTF(ERROR, "Finalize incomplete: image_id=%u written=%llu expected=%llu\n",
                          image_id, (unsigned long long)slot->bytes_written,
