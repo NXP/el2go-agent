@@ -15,9 +15,11 @@
  *
  * Every ROM call runs with interrupts locked and the FlexSPI cache off. The FlexSPI LUT used by
  * the Zephyr flash driver is saved and restored around each call, and FLSHA1CR2 and the FlexSPI
- * clock divider after the memory configuration. The OTP and crypto clocks are enabled for the SB3
- * loader. Erase is split into calls of FWUAL_ROM_DUALBOOT_ERASE_STEP bytes with a sleep in
- * between, so other threads keep running.
+ * clock divider after the memory configuration. OTP and the crypto clocks are set up again before
+ * every SB3 loader call, with interrupts locked: other drivers may power OTP down at run time
+ * (hal_nxp OCOTP_OtpDeinit(), e.g. the Wi-Fi driver when it reads the package type on connect),
+ * and the SB3 loader was observed to reset the device without OTP. Erase is split into calls of FWUAL_ROM_DUALBOOT_ERASE_STEP bytes with a sleep
+ * in between, so other threads keep running.
  *
  * SB3 pump: the call and its checks run from RAM. If IPEDCTRL still shows an enabled IPED IP write
  * (IPWR_EN / IPGCMWR) after the call, the device is reset from RAM; the target image has no
@@ -37,6 +39,7 @@
 #include <zephyr/linker/section_tags.h>
 
 #include <fsl_clock.h>
+#include <fsl_ocotp.h>
 #include <fsl_device_registers.h>
 #include "fsl_romapi.h"
 #include "fsl_romapi_flexspi.h"
@@ -61,6 +64,9 @@
 #define OTP_IMAGE_OFFSET_UNIT 0x40000UL
 #define OTP_DEVICE_KEY_FIRST 92U
 #define OTP_DEVICE_KEY_WORDS 12U
+/* Wait after releasing the OTP power-down before the SB3 loader uses OTP (value used in the board
+ * tests; no documented minimum). */
+#define OTP_POWER_UP_US 10U
 
 #define IPED_IP_WRITE_OPEN (FLEXSPI_IPEDCTRL_IPWR_EN_MASK | FLEXSPI_IPEDCTRL_IPGCMWR_MASK)
 
@@ -139,6 +145,26 @@ static void lut_restore(void)
 }
 
 /* One ROM call with the port rules (see the file comment). */
+/* OTP and crypto engines for the SB3 loader. Called before every SB3 loader call, because other
+ * drivers may have powered OTP down since the last call (see the file comment). OTP is set up
+ * again only when it is down, so a running OTP is not reset under another user. */
+static void sb3_hw_up(void)
+{
+    bool otp_up = ((CLKCTL0->PSCCTL1 & CLKCTL0_PSCCTL1_OTP_MASK) != 0U) &&
+                  ((SOC_OTP_CTRL->OTP_POR_B & SOC_OTP_CTRL_OTP_POR_B_OTP_POR_B_MASK) != 0U) &&
+                  ((SOC_OTP_CTRL->OTP_RST_B & SOC_OTP_CTRL_OTP_RST_B_OTP_RST_B_MASK) != 0U);
+
+    if (!otp_up) {
+        (void)OCOTP_OtpInit();
+        OCOTP->OTP_PDN = 0U;
+        k_busy_wait(OTP_POWER_UP_US);
+    }
+    CLOCK_EnableClock(kCLOCK_Romcp);
+    CLOCK_EnableClock(kCLOCK_Pkc);
+    CLOCK_EnableClock(kCLOCK_Els);
+    CLOCK_EnableClock(kCLOCK_ElsApb);
+}
+
 static status_t rom_call(rom_op_t op, uint32_t offset, uint32_t len, const uint8_t *data)
 {
     status_t st = kStatus_Fail;
@@ -146,6 +172,9 @@ static status_t rom_call(rom_op_t op, uint32_t offset, uint32_t len, const uint8
     uint32_t flshcr2 = FLEXSPI->FLSHCR2[0];
     uint32_t fclkdiv = CLKCTL0->FLEXSPIFCLKDIV;
 
+    if (op == OP_SB3_INIT || op == OP_SB3_FINALIZE) {
+        sb3_hw_up();
+    }
     cache_off();
     lut_save();
     switch (op) {
@@ -285,12 +314,9 @@ rom_dualboot_status_t rom_dualboot_port_init(void)
         return ROM_DUALBOOT_ERR_INTERNAL;
     }
 
-    /* The SB3 loader uses OTP and the crypto engines; Zephyr leaves these clocks off. */
-    CLOCK_EnableClock(kCLOCK_Otp);
-    CLOCK_EnableClock(kCLOCK_Romcp);
-    CLOCK_EnableClock(kCLOCK_Pkc);
-    CLOCK_EnableClock(kCLOCK_Els);
-    CLOCK_EnableClock(kCLOCK_ElsApb);
+    /* The SB3 loader uses OTP and the crypto engines; Zephyr leaves them off after boot. Set up
+     * here too, so the OTP shadow words read below and by device_key_present() are valid. */
+    sb3_hw_up();
 
     if (iap_api_init(&s_ctx, &params) != kStatus_Success ||
         rom_call(OP_CONFIG, 0U, 0U, NULL) != kStatus_Success) {
@@ -358,6 +384,7 @@ rom_dualboot_status_t rom_dualboot_port_read(uint32_t offset, uint8_t *dst, uint
 
 rom_dualboot_status_t rom_dualboot_port_sb3_init(void)
 {
+    sb3_hw_up(); /* device_key_present() reads the OTP shadow words */
     /* The container key is wrapped with the device key: without it, do not start the loader. */
     if (!device_key_present()) {
         return ROM_DUALBOOT_ERR_UNSUPPORTED;
@@ -377,6 +404,7 @@ rom_dualboot_status_t rom_dualboot_port_sb3_pump(const uint8_t *data, uint32_t l
         return ROM_DUALBOOT_ERR_PARAM;
     }
     key = irq_lock();
+    sb3_hw_up();
     st = sb3_pump_ram(fn, data, len);
     irq_unlock(key);
     return map_status(st);
