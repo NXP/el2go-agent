@@ -2041,6 +2041,65 @@ exit:
     return test_status;
 }
 
+/* The ROM loader may finish a container that lacks its last block (lenient fake): the backend
+ * itself refuses a container shorter or longer than its SB3.1 header announces and writes no
+ * version word; a complete container still installs. Untagged containers are the case this
+ * guards; tagged ones are also covered by the planned parts. Extra bytes are refused at the write,
+ * a missing block at finalize. */
+static bool test_rom_sb3_length_checked_by_backend(void *params)
+{
+    bool test_status = true;
+
+    (void)params;
+    for (uint32_t k = 0U; k < 6U; k++) {
+        fwual_session_t *s = NULL;
+        fwual_image_desc_t d;
+        bool tagged = (k & 1U) != 0U;
+        uint32_t variant = k >> 1U; /* 0: complete, 1: last block missing, 2: extra bytes */
+        uint32_t len;
+        fwual_result_t r;
+
+        fresh_device(2U);
+        if (tagged) {
+            len = build_tagged(TAG_SETUP, TAG_UNIT);
+        } else {
+            build_image(MBI_SIGNED_XIP);
+            len = rom_dualboot_fake_sb3_build(s_sb3, sizeof(s_sb3), s_image, BODY_LEN);
+        }
+        if (variant == 1U) {
+            len -= ROM_DUALBOOT_FAKE_SB3_BLOCK_SIZE;
+        } else if (variant == 2U) {
+            TEST_ASSERT_GOTO((len + 0x40U) <= sizeof(s_sb3), exit);
+            (void)memset(&s_sb3[len], 0xA5, 0x40U);
+            len += 0x40U;
+        }
+        TEST_ASSERT_GOTO(sha256(s_sb3, len, s_hash), exit);
+        d = make_desc(len, s_hash);
+        rom_dualboot_fake_sb3_set_mode(ROM_DUALBOOT_FAKE_SB3_LENIENT);
+        TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, open_prepared(&s, &d), exit);
+        r = write_all(s, s_sb3, len, CHUNK);
+        if (variant == 0U) {
+            TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, r, exit);
+            TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_finalize_image(s, 0U), exit);
+            TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_verify_image(s, 0U), exit);
+        } else if (variant == 1U) {
+            TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, r, exit);
+            TEST_ASSERT_EQUAL_GOTO(FWUAL_ERR_VERIFY, fwual_finalize_image(s, 0U), exit);
+        } else {
+            TEST_ASSERT_EQUAL_GOTO(FWUAL_ERR_VERIFY, r, exit);
+            TEST_ASSERT_NOT_EQUAL_GOTO(FWUAL_OK, fwual_finalize_image(s, 0U), exit);
+        }
+        if (variant != 0U) {
+            TEST_ASSERT_EQUAL_GOTO(ROM_DUALBOOT_VERSION_UNPROGRAMMED,
+                                   rom_dualboot_fake_version_word(1U), exit);
+        }
+        (void)fwual_close_session(s);
+    }
+
+exit:
+    return test_status;
+}
+
 /* After a failed write the package is dead until a new prepare: a retry of the same data, and
  * finalize, are refused (MBI write error and SB3 loader error). */
 static bool test_rom_write_failure_is_sticky(void *params)
@@ -2292,4 +2351,5 @@ void register_fwual_rom_dualboot_tests(void)
     TEST_REGISTER_ID("OTA_UT_FWR_15.10", test_rom_prepare_erase_length);
     TEST_REGISTER_ID("OTA_UT_FWR_15.11", test_rom_update_with_stale_data_behind);
     TEST_REGISTER_ID("OTA_UT_FWR_15.12", test_rom_other_sector_size);
+    TEST_REGISTER_ID("OTA_UT_FWR_15.13", test_rom_sb3_length_checked_by_backend);
 }

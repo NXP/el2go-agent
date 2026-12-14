@@ -68,6 +68,9 @@ typedef enum {
     /* Report success for every consumed part, also before the container is complete; the backend
      * may only rely on finalize for completeness. */
     ROM_DUALBOOT_FAKE_SB3_OK_PER_PART,
+    /* As OK_PER_PART, and finalize also succeeds for an incomplete container (observed in our
+     * RW61x board tests with an untagged container that lacks its last block). */
+    ROM_DUALBOOT_FAKE_SB3_LENIENT,
 } rom_dualboot_fake_sb3_mode_t;
 
 /* Erase the whole fake flash, set dual-image boot with image_offset (0 = disabled), running

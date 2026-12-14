@@ -325,6 +325,12 @@ static rom_dualboot_status_t sb3_parse_block0(void)
     return ROM_DUALBOOT_OK;
 }
 
+static bool ok_per_part(void)
+{
+    return (s_sb3_mode == ROM_DUALBOOT_FAKE_SB3_OK_PER_PART) ||
+           (s_sb3_mode == ROM_DUALBOOT_FAKE_SB3_LENIENT);
+}
+
 rom_dualboot_status_t rom_dualboot_port_sb3_pump(const uint8_t *data, uint32_t len)
 {
     rom_dualboot_status_t st;
@@ -348,15 +354,14 @@ rom_dualboot_status_t rom_dualboot_port_sb3_pump(const uint8_t *data, uint32_t l
         st = sb3_parse_block0();
         if (st != ROM_DUALBOOT_OK) {
             s_sb3_active = (st == ROM_DUALBOOT_MORE_DATA);
-            if (st == ROM_DUALBOOT_MORE_DATA && s_sb3_mode == ROM_DUALBOOT_FAKE_SB3_OK_PER_PART) {
+            if (st == ROM_DUALBOOT_MORE_DATA && ok_per_part()) {
                 return ROM_DUALBOOT_OK;
             }
             return st;
         }
     }
     if (s_sb3_received < s_sb3_total) {
-        return (s_sb3_mode == ROM_DUALBOOT_FAKE_SB3_OK_PER_PART) ? ROM_DUALBOOT_OK :
-                                                                   ROM_DUALBOOT_MORE_DATA;
+        return ok_per_part() ? ROM_DUALBOOT_OK : ROM_DUALBOOT_MORE_DATA;
     }
     return sb3_execute();
 }
@@ -366,6 +371,9 @@ rom_dualboot_status_t rom_dualboot_port_sb3_finalize(void)
     bool complete = s_sb3_active && (s_sb3_total != 0U) && (s_sb3_received >= s_sb3_total);
 
     s_sb3_active = false;
+    if (s_sb3_mode == ROM_DUALBOOT_FAKE_SB3_LENIENT) {
+        return ROM_DUALBOOT_OK;
+    }
     return complete ? ROM_DUALBOOT_OK : ROM_DUALBOOT_ERR_INTERNAL;
 }
 

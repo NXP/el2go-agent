@@ -116,6 +116,8 @@ static struct {
     uint32_t sb3_need;                /* size of the part being collected (tagged) */
     uint32_t sb3_unit;                /* size of a unit after the first part (tagged) */
     uint64_t sb3_left;                /* container bytes not yet fed (tagged) */
+    uint64_t sb3_total;               /* container length from the SB3.1 header */
+    uint64_t sb3_fed;                 /* container bytes fed to the ROM SB3 loader */
     bool finalized;                   /* fwual_backend_finalize() completed */
     bool activated; /* version word write started: rollback must erase the header */
     bool failed;    /* a write or ROM call of this package failed: only a new prepare helps */
@@ -219,6 +221,8 @@ static void reset_package(void)
     s_rb.buf_len = 0U;
     s_rb.sb3_header_done = false;
     s_rb.sb3_tagged = false;
+    s_rb.sb3_total = 0U;
+    s_rb.sb3_fed = 0U;
     s_rb.stream_pos = 0U;
     s_rb.sb3_status = ROM_DUALBOOT_MORE_DATA;
     s_rb.finalized = false;
@@ -241,6 +245,12 @@ static fwual_result_t mbi_write(const uint8_t *data, uint32_t len)
 
 static fwual_result_t sb3_pump(const uint8_t *data, uint32_t len)
 {
+    /* Never feed more than the container the header announces: the loader may already be done. */
+    if (s_rb.sb3_header_done && ((s_rb.sb3_fed + len) > s_rb.sb3_total)) {
+        EL2GO_DBG_PRINTF(ERROR, "ROM dual boot: data beyond the end of the SB3 container\n");
+        return FWUAL_ERR_VERIFY;
+    }
+    s_rb.sb3_fed += len;
     s_rb.sb3_status = rom_dualboot_port_sb3_pump(data, len);
     return map_sb3(s_rb.sb3_status);
 }
@@ -280,6 +290,9 @@ static fwual_result_t sb3_plan(void)
     uint64_t first = 0U;
 
     s_rb.sb3_header_done = true;
+    /* Expected container length, for tagged and untagged containers: the ROM loader may finish
+     * a container that lacks its last blocks, so completeness is checked here (finalize). */
+    s_rb.sb3_total = (uint64_t)block0 + ((uint64_t)block_count * block_size);
     if (memcmp(desc, ROM_DUALBOOT_SB3_TAG_PREFIX, ROM_DUALBOOT_SB3_TAG_PREFIX_LEN) != 0) {
         return FWUAL_OK; /* untagged: fed as it arrives */
     }
@@ -295,7 +308,7 @@ static fwual_result_t sb3_plan(void)
 
     s_rb.sb3_tagged = true;
     s_rb.sb3_unit = (uint32_t)unit * block_size;
-    s_rb.sb3_left = (uint64_t)block0 + ((uint64_t)block_count * block_size);
+    s_rb.sb3_left = s_rb.sb3_total;
     s_rb.sb3_need = (uint32_t)((first < s_rb.sb3_left) ? first : s_rb.sb3_left);
     return FWUAL_OK;
 }
@@ -603,9 +616,10 @@ fwual_result_t fwual_backend_finalize(uint32_t slot, uint64_t expected_size)
     }
 
     if (s_rb.format == FORMAT_SB3) {
-        /* A pump result of OK only means the data were consumed: the container is complete when
-         * the header was read, every planned part was fed (tagged) and the loader finishes. */
-        bool fed = s_rb.sb3_header_done &&
+        /* A pump result of OK only means the data were consumed, and the loader may also finish
+         * a truncated container: the container is complete when the header was read, exactly the
+         * length it announces was fed and, if tagged, every planned part. */
+        bool fed = s_rb.sb3_header_done && (s_rb.sb3_fed == s_rb.sb3_total) &&
                    (!s_rb.sb3_tagged || (s_rb.sb3_left == 0U && s_rb.buf_len == 0U));
 
         if (!fed || rom_dualboot_port_sb3_finalize() != ROM_DUALBOOT_OK) {
