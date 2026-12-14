@@ -483,8 +483,13 @@ static iot_agent_status_t iot_agent_demo_mqtt_connect(MqttAgent_Context_t* pMqtt
     ASSERT_OR_EXIT_MSG(pMqttAgentContext->pClientId != NULL, "Error in the MQTT Context parameters");
 
 #ifdef NXP_IOT_AGENT_USE_MBEDTLS_TRANSPORT_FOR_MQTT
-   	pcAlpnProtocols[ 0 ] = AWS_IOT_MQTT_ALPN;
-    xNetworkCredentials.pAlpnProtos = pcAlpnProtocols;
+    /* The AWS IoT ALPN protocol is only needed to tunnel MQTT over port 443.
+     * On port 8883 AWS IoT ignores it, whereas other brokers (e.g. the Azure
+     * DPS) reject the unknown protocol with a fatal TLS alert. */
+    if (pMqttAgentContext->port == 443U) {
+        pcAlpnProtocols[ 0 ] = AWS_IOT_MQTT_ALPN;
+        xNetworkCredentials.pAlpnProtos = pcAlpnProtocols;
+    }
     /* Set the credentials for establishing a TLS connection. */
     xNetworkCredentials.pRootCa = ( unsigned char * )pMqttAgentContext->pRootCa;
     xNetworkCredentials.rootCaSize = pMqttAgentContext->rootCaSize;
