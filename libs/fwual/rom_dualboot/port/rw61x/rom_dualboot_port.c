@@ -25,6 +25,11 @@
  * (IPWR_EN / IPGCMWR) after the call, the device is reset from RAM; the target image has no
  * version word yet, so the old image boots again. SB3 containers with IPED must be built with the
  * EL2GO SB3 generator.
+ *
+ * SB3 RAM area: the SB3 loader executes the RAM load commands of a container while the
+ * application runs. They must target FWUAL_ROM_DUALBOOT_SB3_RAM_ADDR/_SIZE, by default the top of
+ * the SRAM that the board devicetree gives to code (sram_code), outside the RAM Zephyr uses (build
+ * time check below).
  */
 
 #include <stdbool.h>
@@ -83,6 +88,35 @@
 #ifndef CONFIG_FWUAL_ROM_DUALBOOT_RW61X_ARENA_SIZE
 #define CONFIG_FWUAL_ROM_DUALBOOT_RW61X_ARENA_SIZE 0x6000
 #endif
+#ifndef CONFIG_FWUAL_ROM_DUALBOOT_SB3_RAM_ADDR
+#define CONFIG_FWUAL_ROM_DUALBOOT_SB3_RAM_ADDR 0x2003FE00
+#endif
+#ifndef CONFIG_FWUAL_ROM_DUALBOOT_SB3_RAM_SIZE
+#define CONFIG_FWUAL_ROM_DUALBOOT_SB3_RAM_SIZE 0x200
+#endif
+
+/* RW61x SRAM (devicetree soc/sram ranges): 0x130000 bytes, data bus 0x2000_0000; the other
+ * aliases (code bus 0x0, secure +0x1000_0000) differ only above bit 27. */
+#define SRAM_DATA_BASE 0x20000000UL
+#define SRAM_SIZE 0x130000UL
+#define SRAM_ALIAS_MASK 0x0FFFFFFFUL
+#define SB3_RAM_ADDR ((uint32_t)CONFIG_FWUAL_ROM_DUALBOOT_SB3_RAM_ADDR)
+#define SB3_RAM_SIZE ((uint32_t)CONFIG_FWUAL_ROM_DUALBOOT_SB3_RAM_SIZE)
+#define SB3_RAM_ALIGN 0x100UL
+#define ZEPHYR_SRAM_START (DT_REG_ADDR(DT_CHOSEN(zephyr_sram)) & SRAM_ALIAS_MASK)
+#define ZEPHYR_SRAM_END (ZEPHYR_SRAM_START + DT_REG_SIZE(DT_CHOSEN(zephyr_sram)))
+
+/* The SB3 RAM area must be SRAM on the data bus and must not be RAM that Zephyr uses (static
+ * data, stacks, heap all lie in the chosen zephyr,sram; so does the ROM API arena). */
+BUILD_ASSERT((SB3_RAM_ADDR % SB3_RAM_ALIGN) == 0U && (SB3_RAM_SIZE % SB3_RAM_ALIGN) == 0U,
+             "FWUAL_ROM_DUALBOOT_SB3_RAM_ADDR/_SIZE must be multiples of 256");
+BUILD_ASSERT(SB3_RAM_ADDR >= SRAM_DATA_BASE && SB3_RAM_SIZE <= SRAM_SIZE &&
+                 (SB3_RAM_ADDR - SRAM_DATA_BASE) <= (SRAM_SIZE - SB3_RAM_SIZE),
+             "FWUAL_ROM_DUALBOOT_SB3_RAM_ADDR: area must lie in SRAM at 0x2000_0000");
+BUILD_ASSERT((SB3_RAM_ADDR & SRAM_ALIAS_MASK) + SB3_RAM_SIZE <= ZEPHYR_SRAM_START ||
+                 (SB3_RAM_ADDR & SRAM_ALIAS_MASK) >= ZEPHYR_SRAM_END,
+             "FWUAL_ROM_DUALBOOT_SB3_RAM_ADDR: area overlaps the RAM used by Zephyr "
+             "(chosen zephyr,sram); reserve it in the devicetree or move it");
 
 typedef status_t (*sb3_pump_fn_t)(api_core_context_t *ctx, const uint8_t *data, uint32_t length);
 
@@ -102,6 +136,11 @@ static const rom_dualboot_layout_t s_layout = {
     .fcb_offset = 0x400U,
     .fcb_size = 0x200U,
     .version_offset = 0x600U,
+};
+
+static const rom_dualboot_ram_area_t s_sb3_ram = {
+    .addr = SB3_RAM_ADDR,
+    .size = SB3_RAM_SIZE,
 };
 
 static const struct device *const s_flash = DEVICE_DT_GET(DT_CHOSEN(zephyr_flash_controller));
@@ -290,6 +329,11 @@ static bool device_key_present(void)
 const rom_dualboot_layout_t *rom_dualboot_port_layout(void)
 {
     return &s_layout;
+}
+
+const rom_dualboot_ram_area_t *rom_dualboot_port_sb3_ram(void)
+{
+    return &s_sb3_ram;
 }
 
 rom_dualboot_status_t rom_dualboot_port_init(void)

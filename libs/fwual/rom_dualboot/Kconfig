@@ -32,3 +32,41 @@ config FWUAL_ROM_DUALBOOT_RW61X_ARENA_SIZE
     depends on SOC_SERIES_RW6XX
     help
       Work memory handed to the ROM API (iap_api_init()).
+
+config FWUAL_ROM_DUALBOOT_SB3_RAM_ADDR
+    hex "RAM area for the RAM loads of SB3 containers: address"
+    default 0x2003FE00 if SOC_SERIES_RW6XX
+    depends on SOC_SERIES_RW6XX
+    help
+      Start of the RAM that SB3 containers may write while the
+      application runs: the ROM SB3 loader executes their RAM load
+      commands (memory configuration words, padding) during the update.
+      The area must not be used by the application: the build fails if
+      it overlaps the RAM given to Zephyr (chosen zephyr,sram). Multiple
+      of 256 bytes, data bus address (RW61x: 0x2000_0000 alias).
+
+      Default: the last 512 bytes of the code SRAM (devicetree node
+      sram_code, 0x2000_0000-0x2003_FFFF), which Zephyr does not use on
+      frdm_rw612 and rd_rw612_bga; its data RAM (sram_data) starts at
+      0x2004_0000. Move the area if the application uses that RAM.
+
+      Every RAM load of a container must stay inside this area. Build
+      SB3 + IPED containers with the EL2GO SB3 generator and the same
+      address (--ram-addr); the backend rejects tagged containers built
+      for another address (the tag carries the address, not the size).
+      The build checks alignment, SRAM bounds and the overlap with
+      Zephyr RAM only; other users of the area are not known to the
+      build, check them against the memory map of the application (board
+      devicetree, zephyr.map in the build directory). Containers are
+      processed by the running firmware: build them for the area of the
+      firmware on the device, not of the image inside the container.
+
+config FWUAL_ROM_DUALBOOT_SB3_RAM_SIZE
+    hex "RAM area for the RAM loads of SB3 containers: size"
+    default 0x200
+    range 0x100 0x10000
+    depends on SOC_SERIES_RW6XX
+    help
+      Size of the area at FWUAL_ROM_DUALBOOT_SB3_RAM_ADDR (multiple of
+      256 bytes). Containers from the EL2GO SB3 generator need up to
+      about 300 bytes (--ram-size).

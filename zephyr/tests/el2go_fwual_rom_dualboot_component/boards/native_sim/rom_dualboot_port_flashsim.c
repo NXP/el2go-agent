@@ -32,6 +32,11 @@ static const rom_dualboot_layout_t s_layout = {
     .fcb_size = 0x200U,
     .version_offset = 0x600U,
 };
+/* SB3 RAM area of the emulated device (the RW61x default). */
+static const rom_dualboot_ram_area_t s_sb3_ram = {
+    .addr = 0x2003FE00U,
+    .size = 0x200U,
+};
 
 static const struct flash_area *s_fa;
 static uint32_t s_running;
@@ -54,6 +59,11 @@ static rom_dualboot_status_t open_area(void)
 const rom_dualboot_layout_t *rom_dualboot_port_layout(void)
 {
     return &s_layout;
+}
+
+const rom_dualboot_ram_area_t *rom_dualboot_port_sb3_ram(void)
+{
+    return &s_sb3_ram;
 }
 
 rom_dualboot_status_t rom_dualboot_port_init(void)

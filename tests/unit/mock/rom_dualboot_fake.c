@@ -628,6 +628,16 @@ const rom_dualboot_layout_t *rom_dualboot_port_layout(void)
     return &s_layout;
 }
 
+const rom_dualboot_ram_area_t *rom_dualboot_port_sb3_ram(void)
+{
+    static const rom_dualboot_ram_area_t area = {
+        .addr = ROM_DUALBOOT_FAKE_SB3_RAM_ADDR,
+        .size = ROM_DUALBOOT_FAKE_SB3_RAM_SIZE,
+    };
+
+    return &area;
+}
+
 bool rom_dualboot_fake_set_layout(const rom_dualboot_layout_t *layout)
 {
     if ((layout == NULL) || (layout->header_size == 0U) ||

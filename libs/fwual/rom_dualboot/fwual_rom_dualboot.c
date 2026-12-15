@@ -96,6 +96,7 @@ typedef struct {
 static struct {
     bool initialized;                    /* fwual_backend_init() completed */
     const rom_dualboot_layout_t *layout; /* image area layout of the port */
+    const rom_dualboot_ram_area_t *sb3_ram; /* RAM area for the RAM loads of SB3 containers */
     uint32_t image_offset;               /* distance between image 0 and image 1 in bytes */
     uint32_t sector_size;                /* erase sector size of the boot flash (from the port) */
     uint32_t running;                    /* running image area index */
@@ -430,6 +431,7 @@ fwual_result_t fwual_backend_init(void)
     }
 
     s_rb.layout = rom_dualboot_port_layout();
+    s_rb.sb3_ram = rom_dualboot_port_sb3_ram();
     if (rom_dualboot_port_init() != ROM_DUALBOOT_OK) {
         EL2GO_DBG_PRINTF(ERROR, "ROM dual boot: port init failed\n");
         return FWUAL_ERR_PLATFORM;
@@ -468,6 +470,8 @@ fwual_result_t fwual_backend_init(void)
     s_rb.initialized = true;
     EL2GO_DBG_PRINTF(INFO, "ROM dual boot: running image %u, version %u\n", s_rb.running,
                      s_rb.running_version);
+    EL2GO_DBG_PRINTF(INFO, "ROM dual boot: SB3 RAM area 0x%08x-0x%08x (keep free)\n",
+                     s_rb.sb3_ram->addr, s_rb.sb3_ram->addr + s_rb.sb3_ram->size - 1U);
     return FWUAL_OK;
 }
 

@@ -54,6 +54,14 @@ typedef struct {
     uint32_t version_offset; /* Byte offset of the image version word */
 } rom_dualboot_layout_t;
 
+/* RAM area that SB3 containers may write while the application runs (their RAM load commands,
+ * executed by the SB3 loader). The application keeps it free; containers from the EL2GO SB3
+ * generator carry its address in the layout tag. */
+typedef struct {
+    uint32_t addr; /* Start address (data bus), multiple of 256 */
+    uint32_t size; /* Size in bytes, multiple of 256 */
+} rom_dualboot_ram_area_t;
+
 /* Result of a port call. */
 typedef enum {
     ROM_DUALBOOT_OK = 0,          /* Operation completed */
@@ -69,6 +77,10 @@ typedef enum {
 
 /* Layout of the image areas; constant, valid before rom_dualboot_port_init(). */
 const rom_dualboot_layout_t *rom_dualboot_port_layout(void);
+
+/* RAM area reserved for the RAM loads of SB3 containers; constant, valid before
+ * rom_dualboot_port_init(). */
+const rom_dualboot_ram_area_t *rom_dualboot_port_sb3_ram(void);
 
 /* Initialize the ROM API context and the flash driver (called once). */
 rom_dualboot_status_t rom_dualboot_port_init(void);

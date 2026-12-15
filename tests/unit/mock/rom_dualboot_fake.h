@@ -37,6 +37,9 @@
 #define ROM_DUALBOOT_FAKE_PAGE_SIZE 256UL
 /* Default erase sector size of the fake flash (see rom_dualboot_fake_set_sector_size()). */
 #define ROM_DUALBOOT_FAKE_SECTOR_SIZE 0x1000UL
+/* SB3 RAM area reported by the fake (the RW61x default). */
+#define ROM_DUALBOOT_FAKE_SB3_RAM_ADDR 0x2003FE00UL
+#define ROM_DUALBOOT_FAKE_SB3_RAM_SIZE 0x200UL
 
 /* Fake SB3 container: a real SB3.1 block 0 header (see rom_dualboot_port.h) in a block 0 of
  * ROM_DUALBOOT_FAKE_SB3_BLOCK0_LEN bytes, followed by data blocks of
