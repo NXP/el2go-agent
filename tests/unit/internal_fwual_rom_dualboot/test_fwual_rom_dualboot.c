@@ -1784,10 +1784,11 @@ exit:
 #define TAG_SETUP 2U /* setup blocks fed with block 0 */
 #define TAG_UNIT 5U  /* blocks per unit */
 
-/* Description field with the layout tag for setup and unit block counts. */
-static void make_tag(char desc[16], uint32_t setup, uint32_t unit)
+/* Description field with the layout tag for setup and unit block counts and a RAM area. */
+static void make_tag_ram(char desc[16], uint32_t setup, uint32_t unit, uint32_t ram_addr)
 {
     static const char hex[] = "0123456789ABCDEF";
+    uint32_t ram = (ram_addr >> ROM_DUALBOOT_SB3_TAG_RAM_SHIFT) & ROM_DUALBOOT_SB3_TAG_RAM_MASK;
 
     (void)memset(desc, 0, 16U);
     (void)memcpy(desc, ROM_DUALBOOT_SB3_TAG_PREFIX, ROM_DUALBOOT_SB3_TAG_PREFIX_LEN);
@@ -1795,6 +1796,15 @@ static void make_tag(char desc[16], uint32_t setup, uint32_t unit)
     desc[9] = hex[setup & 0xFU];
     desc[10] = hex[(unit >> 4) & 0xFU];
     desc[11] = hex[unit & 0xFU];
+    for (uint32_t i = 0U; i < 4U; i++) {
+        desc[ROM_DUALBOOT_SB3_TAG_RAM_OFFSET + i] = hex[(ram >> (12U - (4U * i))) & 0xFU];
+    }
+}
+
+/* Description field with the layout tag for the RAM area reserved by the fake port. */
+static void make_tag(char desc[16], uint32_t setup, uint32_t unit)
+{
+    make_tag_ram(desc, setup, unit, ROM_DUALBOOT_FAKE_SB3_RAM_ADDR);
 }
 
 /* Build a tagged container of BODY_LEN payload bytes; returns its length. */
@@ -1965,6 +1975,77 @@ static bool test_rom_sb3_tag_unit_limits(void *params)
         TEST_ASSERT_EQUAL_GOTO(FWUAL_ERR_VERIFY, write_all(s, s_sb3, len, CHUNK), exit);
         TEST_ASSERT_EQUAL_GOTO(0U, rom_dualboot_fake_sb3_pump_calls(), exit);
         (void)fwual_close_session(s);
+    }
+
+exit:
+    return test_status;
+}
+
+/* Feed a container with the given description; it must be rejected before the ROM loader sees
+ * data and the target image must stay unprogrammed. */
+static bool tag_rejected(const char desc[16])
+{
+    bool test_status = true;
+    fwual_session_t *s = NULL;
+    fwual_image_desc_t d;
+    uint32_t len;
+
+    fresh_device(2U);
+    build_image(MBI_SIGNED_XIP);
+    len = rom_dualboot_fake_sb3_build_ex(s_sb3, sizeof(s_sb3), s_image, BODY_LEN, TAG_SETUP, desc);
+    d = make_desc(len, s_hash);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, open_prepared(&s, &d), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_ERR_VERIFY, write_all(s, s_sb3, len, CHUNK), exit);
+    TEST_ASSERT_EQUAL_GOTO(0U, rom_dualboot_fake_sb3_pump_calls(), exit);
+    TEST_ASSERT_EQUAL_GOTO(ROM_DUALBOOT_VERSION_UNPROGRAMMED, rom_dualboot_fake_version_word(1U),
+                           exit);
+
+exit:
+    (void)fwual_close_session(s);
+    return test_status;
+}
+
+/* A tagged container built for another RAM area is rejected before the ROM loader sees data: the
+ * old RAM area of the generator, the neighbouring 256-byte blocks and an address 64 KB away. */
+static bool test_rom_sb3_tag_ram_mismatch(void *params)
+{
+    static const uint32_t addrs[] = {
+        0x20100000UL,
+        ROM_DUALBOOT_FAKE_SB3_RAM_ADDR + 0x100UL,
+        ROM_DUALBOOT_FAKE_SB3_RAM_ADDR - 0x100UL,
+        ROM_DUALBOOT_FAKE_SB3_RAM_ADDR + 0x10000UL,
+    };
+    bool test_status = true;
+
+    (void)params;
+    for (size_t i = 0U; i < (sizeof(addrs) / sizeof(addrs[0])); i++) {
+        char desc[16];
+
+        make_tag_ram(desc, TAG_SETUP, TAG_UNIT, addrs[i]);
+        TEST_ASSERT_GOTO(tag_rejected(desc), exit);
+    }
+
+exit:
+    return test_status;
+}
+
+/* A tag without a valid RAM area (zero padding as in earlier generator output, or a non-hex
+ * digit) is rejected before the ROM loader sees data. */
+static bool test_rom_sb3_tag_ram_missing(void *params)
+{
+    bool test_status = true;
+
+    (void)params;
+    for (uint32_t i = 0U; i < 5U; i++) {
+        char desc[16];
+
+        make_tag(desc, TAG_SETUP, TAG_UNIT);
+        if (i < 4U) {
+            desc[ROM_DUALBOOT_SB3_TAG_RAM_OFFSET + i] = 'G';
+        } else {
+            (void)memset(&desc[ROM_DUALBOOT_SB3_TAG_RAM_OFFSET], 0, 4U);
+        }
+        TEST_ASSERT_GOTO(tag_rejected(desc), exit);
     }
 
 exit:
@@ -2352,4 +2433,6 @@ void register_fwual_rom_dualboot_tests(void)
     TEST_REGISTER_ID("OTA_UT_FWR_15.11", test_rom_update_with_stale_data_behind);
     TEST_REGISTER_ID("OTA_UT_FWR_15.12", test_rom_other_sector_size);
     TEST_REGISTER_ID("OTA_UT_FWR_15.13", test_rom_sb3_length_checked_by_backend);
+    TEST_REGISTER_ID("OTA_UT_FWR_15.14", test_rom_sb3_tag_ram_mismatch);
+    TEST_REGISTER_ID("OTA_UT_FWR_15.15", test_rom_sb3_tag_ram_missing);
 }

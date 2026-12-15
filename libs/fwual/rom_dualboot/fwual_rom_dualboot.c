@@ -279,6 +279,29 @@ static int hex_byte(const uint8_t *p)
     return (hi < 0 || lo < 0) ? -1 : ((hi << 4) | lo);
 }
 
+/* True if the RAM area in the layout tag (AAAA) is the area reserved by the port. */
+static bool tag_ram_ok(const uint8_t *desc)
+{
+    int hi = hex_byte(&desc[ROM_DUALBOOT_SB3_TAG_RAM_OFFSET]);
+    int lo = hex_byte(&desc[ROM_DUALBOOT_SB3_TAG_RAM_OFFSET + 2U]);
+    uint32_t want = s_rb.sb3_ram->addr >> ROM_DUALBOOT_SB3_TAG_RAM_SHIFT;
+
+    want &= ROM_DUALBOOT_SB3_TAG_RAM_MASK;
+    if (hi < 0 || lo < 0) {
+        EL2GO_DBG_PRINTF(ERROR, "ROM dual boot: SB3 layout tag without RAM area, rebuild the "
+                                "container with the EL2GO SB3 generator\n");
+        return false;
+    }
+    if ((((uint32_t)hi << 8) | (uint32_t)lo) != want) {
+        EL2GO_DBG_PRINTF(ERROR,
+                         "ROM dual boot: SB3 container built for RAM area tag %02X%02X, device "
+                         "reserves 0x%08x (tag %04X), rebuild with --ram-addr\n",
+                         hi, lo, s_rb.sb3_ram->addr, want);
+        return false;
+    }
+    return true;
+}
+
 /* Parse the SB3.1 header collected in s_buf and plan the parts of a tagged container. */
 static fwual_result_t sb3_plan(void)
 {
@@ -304,6 +327,10 @@ static fwual_result_t sb3_plan(void)
     if (setup < 0 || unit <= 0 || block_size == 0U || block0 < ROM_DUALBOOT_SB3_HDR_SIZE ||
         first > SB3_UNIT_MAX || ((uint64_t)(uint32_t)unit * block_size) > SB3_UNIT_MAX) {
         EL2GO_DBG_PRINTF(ERROR, "ROM dual boot: invalid SB3 layout tag\n");
+        return FWUAL_ERR_VERIFY;
+    }
+    /* The RAM load commands of the container must target the reserved area. */
+    if (!tag_ram_ok(desc)) {
         return FWUAL_ERR_VERIFY;
     }
 
