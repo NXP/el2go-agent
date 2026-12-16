@@ -25,12 +25,32 @@
 #include <stdio.h>
 #include <string.h>
 
-static const el2go_ota_attr_t device_attrs[] = {
-    { "target_hw", "RW612" },
-    { "fw_version", OTA_FW_VERSION },
-};
+/* Device attributes sent with every update check: target_hw, fw_version and, if the FWUAL
+ * backend writes updates to a fixed image area, update_partition (see fill_device_attrs()). */
+#define DEVICE_ATTR_MAX 3U
 
-#define DEVICE_ATTR_COUNT (sizeof(device_attrs) / sizeof(device_attrs[0]))
+/* Room for the decimal image area index reported as update_partition. */
+#define DEVICE_ATTR_PARTITION_LEN 12U
+
+/* Fill attrs (DEVICE_ATTR_MAX entries) for an update check and return their number.
+ * update_partition is only reported when the backend writes updates to a fixed image area (ROM
+ * dual-image boot): the server then delivers the package variant built for that area. partition
+ * (DEVICE_ATTR_PARTITION_LEN bytes) holds its value. */
+static size_t fill_device_attrs(el2go_ota_attr_t *attrs, char *partition)
+{
+    size_t count = 0U;
+    uint32_t target = 0U;
+
+    attrs[count++] = (el2go_ota_attr_t){ "target_hw", "RW612" };
+    attrs[count++] = (el2go_ota_attr_t){ "fw_version", OTA_FW_VERSION };
+
+    if (fwual_get_update_target(&target) == FWUAL_OK) {
+        (void)snprintf(partition, DEVICE_ATTR_PARTITION_LEN, "%u", (unsigned)target);
+        attrs[count++] = (el2go_ota_attr_t){ "update_partition", partition };
+    }
+
+    return count;
+}
 
 /* Length in hex characters of a SHA-256 checksum string (32 bytes * 2). */
 #define EL2GO_OTA_SHA256_HEX_LEN 64U
@@ -501,6 +521,9 @@ void updater_run_check(updater_ctx_t *updater)
 {
     agent_persist_t persist = { 0 };
     el2go_ota_check_update_resp_t resp = { 0 };
+    el2go_ota_attr_t attrs[DEVICE_ATTR_MAX] = { 0 };
+    char partition[DEVICE_ATTR_PARTITION_LEN] = { 0 };
+    size_t attr_count = 0U;
     const el2go_ota_update_info_t *update = NULL;
     const char *update_id = NULL;
     const char *package_id = NULL;
@@ -522,8 +545,10 @@ void updater_run_check(updater_ctx_t *updater)
 
     OTA_DIAG_INFO("checking for updates...");
 
+    attr_count = fill_device_attrs(attrs, partition);
+
     el2go_ota_status_t status =
-        el2go_ota_check_for_updates(updater->ota_ctx, device_attrs, DEVICE_ATTR_COUNT, &resp);
+        el2go_ota_check_for_updates(updater->ota_ctx, attrs, attr_count, &resp);
     if (status != EL2GO_OTA_SUCCESS) {
         OTA_DIAG_FAIL("el2go_ota_check_for_updates()");
         OTA_DIAG_ERROR("%s", el2go_ota_get_error_string(status));

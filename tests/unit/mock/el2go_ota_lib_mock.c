@@ -7,6 +7,7 @@
 
 #include "el2go_ota_lib_mock.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #ifndef EL2GO_OTA_LIB_MOCK_MAX_QUEUE
@@ -22,6 +23,15 @@ typedef struct {
     el2go_ota_status_t status;
 } queued_check_t;
 
+#define EL2GO_OTA_LIB_MOCK_MAX_ATTRS 8U
+#define EL2GO_OTA_LIB_MOCK_ATTR_LEN 32U
+
+/* Copy of one attribute passed to check_for_updates(): the caller's strings may not outlive it. */
+typedef struct {
+    char key[EL2GO_OTA_LIB_MOCK_ATTR_LEN];
+    char value[EL2GO_OTA_LIB_MOCK_ATTR_LEN];
+} recorded_attr_t;
+
 typedef struct {
     /* init/connect state */
     bool connected;
@@ -33,6 +43,8 @@ typedef struct {
     size_t queue_count;
     size_t queue_pos;
     size_t check_call_count;
+    recorded_attr_t last_attrs[EL2GO_OTA_LIB_MOCK_MAX_ATTRS];
+    size_t last_attr_count;
 
     /* download_package() */
     uint8_t payload[EL2GO_OTA_LIB_MOCK_PAYLOAD_MAX];
@@ -83,6 +95,21 @@ void el2go_ota_lib_mock_queue_check_response(const el2go_ota_check_update_resp_t
     s_mock.queue[s_mock.queue_count].resp = *resp;
     s_mock.queue[s_mock.queue_count].status = status;
     s_mock.queue_count++;
+}
+
+size_t el2go_ota_lib_mock_last_attr_count(void)
+{
+    return s_mock.last_attr_count;
+}
+
+const char *el2go_ota_lib_mock_last_attr(const char *key)
+{
+    for (size_t i = 0U; key != NULL && i < s_mock.last_attr_count; i++) {
+        if (strcmp(s_mock.last_attrs[i].key, key) == 0) {
+            return s_mock.last_attrs[i].value;
+        }
+    }
+    return NULL;
 }
 
 size_t el2go_ota_lib_mock_check_count(void)
@@ -270,14 +297,21 @@ el2go_ota_status_t __wrap_el2go_ota_check_for_updates(el2go_ota_ctx_t *ctx,
                                                       el2go_ota_check_update_resp_t *out_resp)
 {
     (void)ctx;
-    (void)attrs;
-    (void)attr_count;
 
     if (out_resp == NULL) {
         return EL2GO_OTA_ERROR_INVALID_PARAM;
     }
 
     s_mock.check_call_count++;
+
+    s_mock.last_attr_count = 0U;
+    for (size_t i = 0U; attrs != NULL && i < attr_count && i < EL2GO_OTA_LIB_MOCK_MAX_ATTRS; i++) {
+        recorded_attr_t *rec = &s_mock.last_attrs[i];
+
+        (void)snprintf(rec->key, sizeof(rec->key), "%s", attrs[i].key);
+        (void)snprintf(rec->value, sizeof(rec->value), "%s", attrs[i].value);
+        s_mock.last_attr_count++;
+    }
 
     if (s_mock.queue_count == 0U) {
         memset(out_resp, 0, sizeof(*out_resp));

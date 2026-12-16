@@ -26,6 +26,10 @@ void el2go_ota_lib_mock_reset(void);
 void el2go_ota_lib_mock_queue_check_response(const el2go_ota_check_update_resp_t *resp,
                                              el2go_ota_status_t status);
 size_t el2go_ota_lib_mock_check_count(void);
+/** @brief Number of attributes passed to the last check_for_updates() call. */
+size_t el2go_ota_lib_mock_last_attr_count(void);
+/** @brief Value of attribute key in the last check_for_updates() call, NULL if not sent. */
+const char *el2go_ota_lib_mock_last_attr(const char *key);
 
 /* ---- download_package() scripting ------------------------------------- */
 void el2go_ota_lib_mock_set_payload(const uint8_t *data, size_t len);

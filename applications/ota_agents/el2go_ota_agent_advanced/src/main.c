@@ -142,6 +142,11 @@ int main(int argc, char *argv[])
                   (int)updater.fwual_caps.requires_sequential_writes,
                   (int)updater.fwual_caps.supports_delta);
 
+    uint32_t update_target = 0U;
+    if (fwual_get_update_target(&update_target) == FWUAL_OK) {
+        OTA_DIAG_INFO("update target: image %u", (unsigned)update_target);
+    }
+
     if (el2go_app_net_init() != 0) {
         OTA_DIAG_FAIL("el2go_app_net_init()");
         return 1;

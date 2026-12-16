@@ -63,6 +63,7 @@ static void reset_all_mocks(void)
 {
     el2go_ota_lib_mock_reset();
     wrap_app_sys_reset();
+    fwual_mock_set_update_target_for_test(FWUAL_ERR_UNSUPPORTED, 0U);
     (void)fwual_init();
 }
 
@@ -281,6 +282,47 @@ static bool test_ac_reconnect_recovers(void *params)
     return true;
 }
 
+/** MCUboot-like backend (no update target) -> target_hw and fw_version only. */
+static bool test_ac_device_attrs_without_update_target(void *params)
+{
+    (void)params;
+    reset_all_mocks();
+
+    core_updater_ctx_t updater = build_test_updater();
+    TEST_ASSERT_NOT_NULL(updater.ota_ctx);
+
+    agent_fixture_queue_no_update();
+    core_updater_run_check(&updater);
+
+    TEST_ASSERT_EQUAL(2U, (unsigned)el2go_ota_lib_mock_last_attr_count());
+    TEST_ASSERT_NOT_NULL(el2go_ota_lib_mock_last_attr("target_hw"));
+    TEST_ASSERT_NOT_NULL(el2go_ota_lib_mock_last_attr("fw_version"));
+    TEST_ASSERT(el2go_ota_lib_mock_last_attr("update_partition") == NULL);
+    return true;
+}
+
+/** Backend with an update target (ROM dual boot) -> update_partition carries it. */
+static bool test_ac_device_attrs_with_update_target(void *params)
+{
+    (void)params;
+    reset_all_mocks();
+    fwual_mock_set_update_target_for_test(FWUAL_OK, 1U);
+
+    core_updater_ctx_t updater = build_test_updater();
+    TEST_ASSERT_NOT_NULL(updater.ota_ctx);
+
+    agent_fixture_queue_no_update();
+    core_updater_run_check(&updater);
+
+    TEST_ASSERT_EQUAL(3U, (unsigned)el2go_ota_lib_mock_last_attr_count());
+    const char *partition = el2go_ota_lib_mock_last_attr("update_partition");
+    TEST_ASSERT_NOT_NULL(partition);
+    TEST_ASSERT_EQUAL(0, strcmp("1", partition));
+
+    fwual_mock_set_update_target_for_test(FWUAL_ERR_UNSUPPORTED, 0U);
+    return true;
+}
+
 /** el2go_ota_check_for_updates() itself returns an error status -> function
  * returns early, no download/report activity. */
 static bool test_ac_check_for_updates_error(void *params)
@@ -446,4 +488,6 @@ void register_ota_agent_core_internal_tests(void)
     TEST_REGISTER_ID("-", test_ac_happy_path_single_image);
     TEST_REGISTER_ID("-", test_ac_finalize_boot_noop_idle);
     TEST_REGISTER_ID("-", test_ac_finalize_boot_noop_active);
+    TEST_REGISTER_ID("-", test_ac_device_attrs_without_update_target);
+    TEST_REGISTER_ID("-", test_ac_device_attrs_with_update_target);
 }
