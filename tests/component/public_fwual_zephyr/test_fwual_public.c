@@ -1748,6 +1748,23 @@ cleanup:
     return result;
 }
 
+/* Update target: none with MCUboot, image area 0 or 1 with the ROM dual-image boot. */
+static test_result_t test_fwual_update_target(void)
+{
+    uint32_t target = 0xFFU;
+
+    CT_FW_ENTER();
+    TEST_ASSERT_EQ(FWUAL_ERR_INVALID_PARAM, fwual_get_update_target(NULL));
+    if (ct_has_caps(CT_CAP_MCUBOOT)) {
+        TEST_ASSERT_EQ(FWUAL_ERR_UNSUPPORTED, fwual_get_update_target(&target));
+        TEST_ASSERT_EQ(0xFFU, target);
+    } else {
+        TEST_ASSERT_EQ(FWUAL_OK, fwual_get_update_target(&target));
+        TEST_ASSERT_TRUE(target <= 1U);
+    }
+    return TEST_PASS;
+}
+
 /**
  * @brief close_session() cleans up a verified but uncommitted image slot.
  */
@@ -1845,6 +1862,7 @@ TEST_REGISTER("OTA_CT_FW_1.64", test_fwual_repeated_open_close)
 TEST_REGISTER("OTA_CT_FW_1.65", test_fwual_finalize_no_verify)
 TEST_REGISTER("OTA_CT_FW_1.66", test_fwual_check_storage_after_cancel)
 TEST_REGISTER("OTA_CT_FW_1.67", test_fwual_verify_staged_then_close)
+TEST_REGISTER("OTA_CT_FW_1.68", test_fwual_update_target)
 TEST_SUITE_END(fwual_public)
 
 /** @} */

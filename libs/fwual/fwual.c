@@ -117,6 +117,12 @@ __weak __export fwual_result_t fwual_list_installed(fwual_installed_image_t *lis
     return FWUAL_ERR_INTERNAL;
 }
 
+__weak __export fwual_result_t fwual_get_update_target(uint32_t *out_target)
+{
+    (void)out_target;
+    return FWUAL_ERR_INTERNAL;
+}
+
 __weak __export bool fwual_is_image_staged(fwual_session_t *session, fwual_image_id_t image_id)
 {
     (void)session;

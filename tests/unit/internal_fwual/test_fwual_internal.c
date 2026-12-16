@@ -475,6 +475,23 @@ exit:
     return test_status;
 }
 
+/* MCUboot: every package fits every device, so there is no update target to report. */
+static bool test_fwual_update_target_unsupported(void *params)
+{
+    bool test_status = true;
+    uint32_t target = 0xFFU;
+
+    (void)params;
+
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_init(), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_ERR_INVALID_PARAM, fwual_get_update_target(NULL), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_ERR_UNSUPPORTED, fwual_get_update_target(&target), exit);
+    TEST_ASSERT_EQUAL_GOTO(0xFFU, target, exit);
+
+exit:
+    return test_status;
+}
+
 static bool test_fwual_cancel_skips_non_matching_entries(void *params)
 {
     bool test_status = true;
@@ -565,4 +582,5 @@ void register_fwual_tests(void)
     TEST_REGISTER_ID("OTA_UT_FW_7.17", test_fwual_cancel_skips_non_matching_entries);
     TEST_REGISTER_ID("OTA_UT_FW_7.18", test_fwual_get_state_uninitialized);
     TEST_REGISTER_ID("OTA_UT_FW_7.19", test_fwual_write_and_finalize_wrong_session_pointer);
+    TEST_REGISTER_ID("OTA_UT_FW_7.20", test_fwual_update_target_unsupported);
 }

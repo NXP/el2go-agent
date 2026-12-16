@@ -899,6 +899,40 @@ exit:
     return test_status;
 }
 
+/* The update target is the area that is not running, before and after each hop. */
+static bool test_rom_update_target_follows_running(void *params)
+{
+    bool test_status = true;
+    uint32_t target = 0xFFU;
+
+    (void)params;
+    fresh_device(1U);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_ERR_INVALID_STATE, fwual_get_update_target(&target), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_init(), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_ERR_INVALID_PARAM, fwual_get_update_target(NULL), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_get_update_target(&target), exit);
+    TEST_ASSERT_EQUAL_GOTO(1U, target, exit);
+
+    /* Image 0 -> 1: the next update goes to image 0. */
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, mbi_update(NULL, MBI_CRC_XIP), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_get_update_target(&target), exit);
+    TEST_ASSERT_EQUAL_GOTO(1U, target, exit); /* armed, not rebooted: still image 0 running */
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, reboot(), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_confirm(), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_get_update_target(&target), exit);
+    TEST_ASSERT_EQUAL_GOTO(0U, target, exit);
+
+    /* Image 1 -> 0: the next update goes to image 1 again. */
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, mbi_update(NULL, MBI_CRC_XIP), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, reboot(), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_confirm(), exit);
+    TEST_ASSERT_EQUAL_GOTO(FWUAL_OK, fwual_get_update_target(&target), exit);
+    TEST_ASSERT_EQUAL_GOTO(1U, target, exit);
+
+exit:
+    return test_status;
+}
+
 /* ---- group 10: session and state handling ---- */
 
 /* Open session, prepare and stop at the requested step; returns the session. */
@@ -2377,6 +2411,7 @@ void register_fwual_rom_dualboot_tests(void)
     TEST_REGISTER_ID("OTA_UT_FWR_8.2", test_rom_sb3_signature_failure);
 
     TEST_REGISTER_ID("OTA_UT_FWR_9.1", test_rom_list_installed_after_update);
+    TEST_REGISTER_ID("OTA_UT_FWR_9.2", test_rom_update_target_follows_running);
 
     TEST_REGISTER_ID("OTA_UT_FWR_10.1", test_rom_prepare_unknown_image_id);
     TEST_REGISTER_ID("OTA_UT_FWR_10.2", test_rom_prepare_delta_unsupported);

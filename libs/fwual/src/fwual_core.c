@@ -1141,3 +1141,25 @@ __export fwual_result_t fwual_list_installed(fwual_installed_image_t *list, size
 exit:
     return result;
 }
+
+__export fwual_result_t fwual_get_update_target(uint32_t *out_target)
+{
+    fwual_result_t result = FWUAL_ERR_INTERNAL;
+
+    EL2GO_DBG_TRACE_API_CALL;
+
+    if (out_target == NULL) {
+        result = FWUAL_ERR_INVALID_PARAM;
+        goto exit;
+    }
+
+    if (!s_fwual_state.initialized) {
+        result = FWUAL_ERR_INVALID_STATE;
+        goto exit;
+    }
+
+    result = fwual_backend_update_target(out_target);
+
+exit:
+    return result;
+}

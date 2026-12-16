@@ -420,6 +420,29 @@ fwual_state_t fwual_get_state(void);
 fwual_result_t fwual_list_installed(fwual_installed_image_t *list, size_t *in_out_count);
 
 /**
+ * @brief Queries the boot image area that the next update is written to
+ *
+ * Backends with fixed image areas that boot by position (e.g. the ROM dual-image
+ * boot) write an update to the area that is not running. A package built for one
+ * area (e.g. an SB3 container with IPED) cannot be installed into the other one, so
+ * the OTA Agent reports this index to the server, which then delivers the matching
+ * package variant. The value does not change until the next reboot.
+ *
+ * Backends whose packages fit every target (e.g. MCUboot) return
+ * FWUAL_ERR_UNSUPPORTED; the OTA Agent then reports nothing.
+ *
+ * @param[out] out_target Index of the target image area (0 or 1 for the ROM
+ *   dual-image boot). Must not be NULL
+ *
+ * @retval FWUAL_OK upon success
+ * @retval FWUAL_ERR_INVALID_PARAM if out_target is NULL
+ * @retval FWUAL_ERR_INVALID_STATE if fwual_init() has not succeeded
+ * @retval FWUAL_ERR_UNSUPPORTED if the backend has no position-dependent target
+ * @retval FWUAL_ERR_INTERNAL if no FWUAL backend is built (weak default)
+ */
+fwual_result_t fwual_get_update_target(uint32_t *out_target);
+
+/**
  * @brief Queries whether an image is fully written and verified in the current session
  *
  * Returns true if the specified image has been finalized and its integrity

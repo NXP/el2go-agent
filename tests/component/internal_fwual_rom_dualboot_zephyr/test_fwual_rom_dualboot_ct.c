@@ -267,6 +267,23 @@ static test_result_t test_fwr_ping_pong(void)
     return TEST_PASS;
 }
 
+/* The update target follows the running image: image 1 first, image 0 after one hop. */
+static test_result_t test_fwr_update_target(void)
+{
+    uint32_t target = 0xFFU;
+
+    CT_FWR_ENTER(1U);
+    TEST_ASSERT_EQ(FWUAL_OK, fwual_get_update_target(&target));
+    TEST_ASSERT_EQ(1U, target);
+    TEST_ASSERT(build_img(CT_MBI_CRC, 0x88U));
+    TEST_ASSERT_EQ(FWUAL_OK, ct_update(true));
+    TEST_ASSERT_EQ(FWUAL_OK, ct_reboot());
+    TEST_ASSERT_EQ(1U, rom_dualboot_port_running_image());
+    TEST_ASSERT_EQ(FWUAL_OK, fwual_get_update_target(&target));
+    TEST_ASSERT_EQ(0U, target);
+    return TEST_PASS;
+}
+
 /* An SB3 container on a port without SB3 support is refused cleanly. */
 static test_result_t test_fwr_sb3_unsupported_port(void)
 {
@@ -296,4 +313,5 @@ TEST_REGISTER("OTA_CT_FWR_1.4", test_fwr_reset_before_activate)
 TEST_REGISTER("OTA_CT_FWR_1.5", test_fwr_prepare_erases_stale_other)
 TEST_REGISTER("OTA_CT_FWR_1.6", test_fwr_ping_pong)
 TEST_REGISTER("OTA_CT_FWR_1.7", test_fwr_sb3_unsupported_port)
+TEST_REGISTER("OTA_CT_FWR_1.8", test_fwr_update_target)
 TEST_SUITE_END(fwual_rom_dualboot_ct)

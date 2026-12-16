@@ -84,4 +84,8 @@ fwual_result_t fwual_backend_rollback_running(fwual_state_t state);
 /* Report the installed images (see fwual_list_installed()); arguments are checked by the core. */
 fwual_result_t fwual_backend_list_installed(fwual_installed_image_t *list, size_t *in_out_count);
 
+/* Report the target image area (see fwual_get_update_target()); out_target is checked by the
+ * core. FWUAL_ERR_UNSUPPORTED if every package fits every target. */
+fwual_result_t fwual_backend_update_target(uint32_t *out_target);
+
 #endif /* FWUAL_BACKEND_H_ */

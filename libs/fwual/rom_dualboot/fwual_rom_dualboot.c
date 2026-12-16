@@ -188,6 +188,12 @@ static bool new_image_running(void)
            s_rb.running == s_rb.record.target && s_rb.running_version == s_rb.record.expected;
 }
 
+/* Area an update goes to: always the one that is not running. */
+static uint32_t target_area(void)
+{
+    return s_rb.running ^ 1U;
+}
+
 /* Version reported for the running image. */
 static uint32_t running_fw_version(void)
 {
@@ -527,7 +533,7 @@ fwual_result_t fwual_backend_boot_state(fwual_state_t persisted, fwual_state_t *
 
 fwual_result_t fwual_backend_prepare_slot(const fwual_image_desc_t *desc, uint32_t *out_slot)
 {
-    uint32_t target = s_rb.running ^ 1U;
+    uint32_t target = target_area();
 
     if (desc->image_id != IMAGE_ID || desc->update_type != FWUAL_UPDATE_FULL) {
         return FWUAL_ERR_UNSUPPORTED;
@@ -821,5 +827,11 @@ fwual_result_t fwual_backend_list_installed(fwual_installed_image_t *list, size_
     list[0].version = running_fw_version();
     list[0].confirmed = !new_image_running() || (s_rb.record.flags & RECORD_FLAG_CONFIRMED) != 0U;
     *in_out_count = 1U;
+    return FWUAL_OK;
+}
+
+fwual_result_t fwual_backend_update_target(uint32_t *out_target)
+{
+    *out_target = target_area();
     return FWUAL_OK;
 }

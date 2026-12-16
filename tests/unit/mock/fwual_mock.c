@@ -45,6 +45,10 @@ typedef struct {
 
 static fwual_mock_state_t s_mock;
 
+/* Device property, not session state: kept across fwual_init() and simulated reboots. */
+static fwual_result_t s_update_target_result = FWUAL_ERR_UNSUPPORTED;
+static uint32_t s_update_target;
+
 static fwual_mock_image_t *find_active_image(fwual_image_id_t image_id)
 {
     size_t i = 0U;
@@ -441,6 +445,26 @@ fwual_result_t fwual_list_installed(fwual_installed_image_t *list, size_t *in_ou
 
     *in_out_count = 0U;
     return FWUAL_OK;
+}
+
+fwual_result_t fwual_get_update_target(uint32_t *out_target)
+{
+    if (out_target == NULL) {
+        return FWUAL_ERR_INVALID_PARAM;
+    }
+    if (!s_mock.initialized) {
+        return FWUAL_ERR_INVALID_STATE;
+    }
+    if (s_update_target_result == FWUAL_OK) {
+        *out_target = s_update_target;
+    }
+    return s_update_target_result;
+}
+
+void fwual_mock_set_update_target_for_test(fwual_result_t result, uint32_t target)
+{
+    s_update_target_result = result;
+    s_update_target = target;
 }
 
 bool fwual_is_image_staged(fwual_session_t *session, fwual_image_id_t image_id)

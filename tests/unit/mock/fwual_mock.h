@@ -56,6 +56,11 @@ void fwual_mock_set_finalize_fail_for_test(bool fail_next);
  * flag clears itself. */
 void fwual_mock_set_verify_fail_for_test(bool fail_next);
 
+/** @brief Sets what fwual_get_update_target() returns after init: result, and target
+ * on FWUAL_OK. Kept across fwual_init() and fwual_mock_simulate_reboot(); the
+ * default FWUAL_ERR_UNSUPPORTED behaves like MCUboot. */
+void fwual_mock_set_update_target_for_test(fwual_result_t result, uint32_t target);
+
 /** @brief Resets the mock to its uninitialized state, simulating a reboot. */
 void fwual_mock_simulate_reboot(void);
 

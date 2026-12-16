@@ -507,3 +507,10 @@ fwual_result_t fwual_backend_rollback_running(fwual_state_t state)
     /* An unconfirmed test swap is reverted by MCUboot at the next reboot. */
     return FWUAL_OK;
 }
+
+fwual_result_t fwual_backend_update_target(uint32_t *out_target)
+{
+    (void)out_target;
+    /* MCUboot moves the update into the primary slot: one package fits every device. */
+    return FWUAL_ERR_UNSUPPORTED;
+}
