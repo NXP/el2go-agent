@@ -2,7 +2,8 @@ sample:
   name: EL2GO OTA Agent Core
   description: >
     Core OTA firmware update agent that polls the EdgeLock 2GO OTA service
-    for updates and applies them via MCUboot on RW61x targets.
+    for updates and applies them via MCUboot or the ROM dual-image boot on
+    RW61x targets.
 tests:
   sample.nxp_iot_agent.el2go_ota_agent_core:
     tags:
@@ -14,3 +15,16 @@ tests:
       - rd_rw612_bga
     integration_platforms:
       - frdm_rw612
+  sample.nxp_iot_agent.el2go_ota_agent_core.rw61x_dualboot:
+    tags:
+      - el2go
+      - ota
+      - rom_dualboot
+    platform_allow:
+      - frdm_rw612
+      - rd_rw612_bga
+    integration_platforms:
+      - frdm_rw612
+    extra_args:
+      - FILE_SUFFIX=dualboot
+      - EXTRA_CONF_FILE=overlay-rw61x-dualboot.conf

@@ -1,0 +1,58 @@
+/*
+ * Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * ROM dual-image boot layout: image 0 at 0 (boot header, code partition), image 1 at
+ * 4 MB (ROM image offset in BOOT_CFG2 = 4 MB), data partitions above 8 MB at the same
+ * addresses as in the MCUboot layout.
+ */
+
+/ {
+    chosen {
+        zephyr,secure-storage-its-partition = &its_partition;
+    };
+};
+
+&w25q512jvfiq {
+    partitions {
+        /delete-node/ partition@0;
+        /delete-node/ partition@20000;
+        /delete-node/ partition@c0000;
+        /delete-node/ partition@3c0000;
+        /delete-node/ partition@460000;
+        /delete-node/ partition@760000;
+
+        slot0_partition: partition@0 {
+            compatible = "zephyr,mapped-partition";
+            label = "image-0";
+            reg = <0x00000000 DT_SIZE_M(4)>;
+        };
+
+        slot1_partition: partition@400000 {
+            compatible = "zephyr,mapped-partition";
+            label = "image-1";
+            reg = <0x00400000 DT_SIZE_M(4)>;
+        };
+
+        its_partition: partition@840000 {
+            compatible = "zephyr,mapped-partition";
+            label = "its";
+            reg = <0x00840000 DT_SIZE_K(128)>;
+        };
+
+        storage_partition: partition@860000 {
+            compatible = "zephyr,mapped-partition";
+            label = "storage";
+            reg = <0x00860000 DT_SIZE_K(8)>;
+        };
+
+        ota_status_partition: partition@862000 {
+            compatible = "zephyr,mapped-partition";
+            label = "ota_status";
+            reg = <0x00862000 DT_SIZE_K(8)>;
+        };
+    };
+};
