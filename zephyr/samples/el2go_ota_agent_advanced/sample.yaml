@@ -3,7 +3,7 @@ sample:
   description: >
     Advanced OTA firmware update agent with exponential backoff retry
     scheduling, polling the EdgeLock 2GO OTA service and applying updates
-    via MCUboot on RW61x targets.
+    via MCUboot or the ROM dual-image boot on RW61x targets.
 tests:
   sample.nxp_iot_agent.el2go_ota_agent_advanced:
     tags:
@@ -15,3 +15,16 @@ tests:
       - rd_rw612_bga
     integration_platforms:
       - frdm_rw612
+  sample.nxp_iot_agent.el2go_ota_agent_advanced.rw61x_dualboot:
+    tags:
+      - el2go
+      - ota
+      - rom_dualboot
+    platform_allow:
+      - frdm_rw612
+      - rd_rw612_bga
+    integration_platforms:
+      - frdm_rw612
+    extra_args:
+      - FILE_SUFFIX=dualboot
+      - EXTRA_CONF_FILE=overlay-rw61x-dualboot.conf
