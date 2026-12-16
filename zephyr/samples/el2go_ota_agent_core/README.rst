@@ -31,6 +31,9 @@ split for this application. It uses sysbuild to build the MCUboot bootloader ima
 the application image in a single ``west build`` invocation; MCUboot is required for the
 downloaded image to be swapped in and, if it fails to boot, reverted.
 
+A variant without MCUboot uses the RW61x ROM dual-image boot instead: the boot ROM selects one of two image areas
+and the update is written to the area that is not running (see :ref:`el2go_ota_agent_core_rom_dualboot`).
+
 The source code for this application can be found at:
 :zephyr_file:`modules/lib/nxp_iot_agent/applications/ota_agents/el2go_ota_agent_core/src/main.c`.
 
@@ -190,6 +193,75 @@ Rollback protection in this sample is version based: the version of the new imag
 :zephyr_file:`modules/lib/nxp_iot_agent/zephyr/samples/el2go_ota_agent_core/VERSION` file) must be higher than the
 version of the running image. The security counter based variant is used by the EL2GO OTA Agent Advanced sample
 (:ref:`el2go_ota_agent_advanced`).
+
+.. _el2go_ota_agent_core_rom_dualboot:
+
+ROM dual-image boot variant
+***************************
+
+The variant replaces MCUboot by the RW61x ROM dual-image boot (FWUAL backend ``CONFIG_FWUAL_BACKEND_ROM_DUALBOOT``).
+There is no MCUboot image: the boot ROM boots image 0 or image 1, and the agent writes an update into the image
+area that is not running. Backend details (package formats, device setup, configuration, limitations) are in
+:zephyr_file:`modules/lib/nxp_iot_agent/doc/ota/fwual_rom_dualboot.md`.
+
+Build it with ``FILE_SUFFIX=dualboot`` and the overlay configuration (``sample.yaml`` entry
+``sample.nxp_iot_agent.el2go_ota_agent_core.rw61x_dualboot``):
+
+.. code-block:: console
+
+   west build --sysbuild -b frdm_rw612 modules/lib/nxp_iot_agent/zephyr/samples/el2go_ota_agent_core -- \
+       -DFILE_SUFFIX=dualboot -DEXTRA_CONF_FILE=overlay-rw61x-dualboot.conf
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 60
+
+   * - File
+     - Purpose
+   * - :file:`overlay-rw61x-dualboot.conf`
+     - MCUboot support off, ROM dual-image boot backend on, application limited to the 4 MB of
+       image 0. The Wi-Fi firmware stays linked into the image (``CONFIG_NXP_MONOLITHIC_WIFI=y``, the
+       default with Wi-Fi); keep it that way
+   * - :file:`sysbuild_dualboot.conf`
+     - Replaces :file:`sysbuild.conf`: no MCUboot image (``SB_CONFIG_BOOTLOADER_NONE=y``)
+   * - :file:`boards/<board>_rw612_dualboot.overlay`
+     - Replaces :file:`boards/<board>_rw612.overlay`: flash layout below
+
+=================================== =========== ======= ====================================================
+Partition                           XIP Address Size    Description
+=================================== =========== ======= ====================================================
+``slot0_partition`` (image-0)       0x08000000  4 MB    Image 0: boot header and application (linked here)
+``slot1_partition`` (image-1)       0x08400000  4 MB    Image 1: receives an update while image 0 runs
+``its_partition``                   0x08840000  128 KB  PSA ITS (Zephyr Secure Storage), holds the mTLS credentials
+``storage_partition``               0x08860000  8 KB    FWUAL update state (NVS)
+``ota_status_partition``            0x08862000  8 KB    Pending OTA status report, survives the update reboot
+=================================== =========== ======= ====================================================
+
+The data partitions have the same addresses as in the MCUboot layout, so the provisioned credentials stay usable
+when switching between the variants. Erase ``storage_partition`` once when switching, since the two FWUAL backends
+keep different update states there.
+
+Differences to the MCUboot steps in :ref:`el2go_ota_agent_core_prepare`:
+
+- **Device setup.** The ROM finds image 1 through the FlexSPI image offset in the ``BOOT_CFG2`` OTP word, which must
+  be set to 4 MB (the start of ``slot1_partition``), see the backend documentation. For SB3 packages the device key
+  that the container key is wrapped with must be provisioned as well.
+- **Signing (step 7).** The image is signed with nxpimage, not with the MCUboot key: set
+  ``CONFIG_EL2GO_SIGN_USING_NXPIMAGE``, ``CONFIG_EL2GO_PRIVATE_KEY`` and ``CONFIG_EL2GO_CERT_BLOCK`` as described
+  for the boards without TF-M in the EL2GO RTP Agent sample (:ref:`el2go_rtp_agent`). The device must be set up
+  for secure boot with the matching OEM keys.
+- **Flashing (step 10).** ``west flash`` writes the signed image with the boot header (``zephyr/zephyr.hex``) to
+  image 0.
+- **Update package (step 11).** Increase the version in :file:`VERSION` and rebuild. Upload
+  ``build/el2go_ota_agent_core/zephyr/zephyr_mbi.bin`` (the signed image without boot header); the same package
+  fits both image areas. SB3 containers are also accepted; an SB3 container is built for one image area.
+- **Update partition.** The agent sends the device attribute ``update_partition`` (``"1"`` while image 0 runs,
+  ``"0"`` while image 1 runs) and logs ``update target: image <n>`` at boot. For SB3 packages, configure the update
+  campaign so that each value receives the container built for that image area.
+- **Confirmation (step 12).** The ROM boots the new image directly. If the new image fails the ROM check, the ROM
+  boots the previous image again; an image that passes the check is not reverted, even if it is not confirmed.
+
+.. _el2go_ota_agent_core_prepare:
 
 Prepare the Demo
 ****************

@@ -122,6 +122,16 @@ Rollback protection can be configured in two ways:
 - Security counter based (this sample): the counter of the new image (imgtool ``--security-counter N``) must be higher
   than the counter on the device, otherwise the image is rejected regardless of the version.
 
+ROM dual-image boot variant
+***************************
+
+Like the Core sample, this sample has a variant without MCUboot that uses the RW61x ROM dual-image boot. Build it with
+``-DFILE_SUFFIX=dualboot -DEXTRA_CONF_FILE=overlay-rw61x-dualboot.conf`` (``sample.yaml`` entry
+``sample.nxp_iot_agent.el2go_ota_agent_advanced.rw61x_dualboot``). Layout, device setup, signing, update packages
+and the ``update_partition`` attribute are the same as described in :ref:`el2go_ota_agent_core_rom_dualboot`;
+``agent_state_partition`` (0x08864000) and ``log_partition`` (0x08866000) keep their addresses. The imgtool security
+counter does not apply: rollback protection relies on the version of the offered firmware.
+
 Prepare the Demo
 ****************
 

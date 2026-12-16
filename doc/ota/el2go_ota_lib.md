@@ -35,7 +35,7 @@ This guide explains how the components fit together and where to look for detail
 | EL2GO OTA Library | mTLS connection to the EL2GO OTA server, update check, chunked download, status reporting | Writing flash, update policy, image verification |
 | FWUAL | Writing images, hash verification, staging, activation, confirmation and rollback via the bootloader | Networking, policy, retries |
 | OTA Agent | Orchestration: when to check, policy, passing downloaded data to FWUAL, reboot, post-boot handling | Integrity/authenticity checks, flash or slot management |
-| Bootloader (MCUboot) | Secure boot, image swap and revert | -- |
+| Bootloader (MCUboot, or the RW61x boot ROM with the ROM dual-image boot backend) | Secure boot, image selection (MCUboot: swap and revert) | -- |
 
 The OTA Agent role is implemented by two reference agents: the **core** agent (minimal, readable flow) and the
 **advanced** agent (production-style: scheduling with backoff, blackout and defer policy, retries, persisted agent
@@ -54,7 +54,7 @@ The device always initiates communication (client-driven OTA); the server never 
 │   └── fwual/                Public FWUAL headers (API, states, result codes)
 ├── libs/
 │   ├── el2go_ota_lib/        OTA Library: public facade (el2go_ota_lib.c) and internal modules in src/
-│   ├── fwual/                FWUAL weak defaults (fwual.c) and backends (mcuboot/)
+│   ├── fwual/                FWUAL weak defaults (fwual.c) and backends (mcuboot/, rom_dualboot/)
 │   └── protobuf/ota/         Generated nanopb code for the OTA protocol (the .proto source is not part of this repository)
 ├── applications/ota_agents/
 │   ├── el2go_ota_agent_core/       Minimal reference agent
@@ -89,10 +89,10 @@ flowchart TB
 
     subgraph FW["fwual"]
         FAPI["public API"]
-        BE["MCUboot backend"]
+        BE["backend: MCUboot or ROM dual-image boot"]
     end
 
-    BOOT["MCUboot"]
+    BOOT["MCUboot or boot ROM"]
     SRV["EL2GO OTA server"]
 
     AG --> FAC
@@ -146,7 +146,9 @@ sequenceDiagram
     L->>S: ReportUpdateStatus
 ```
 
-If the new image is not confirmed, MCUboot reverts to the previous image on the next reset. The advanced agent
+The diagram shows the MCUboot backend. If the new image is not confirmed, MCUboot reverts to the previous image on
+the next reset. With the ROM dual-image boot backend there is no swap: the ROM boots the new image area directly and
+does not revert a valid image (see [FWUAL](#fwual)). The advanced agent
 detects this after the reboot (from the FWUAL state or from the persisted expected version) and reports a rollback
 (see [Reference Agents](#reference-agents)).
 
@@ -201,17 +203,25 @@ stateDiagram-v2
 ```
 
 - `libs/fwual/fwual.c` contains weak defaults; a backend provides the real implementation.
-- The only backend today is **MCUboot** (`libs/fwual/mcuboot/`, Zephyr). It writes to the MCUboot secondary slot,
-  verifies SHA-256, requests a test swap on activate and confirms the image after reboot.
-- The upgrade is requested in MCUboot test mode (`BOOT_UPGRADE_TEST` in `fwual_activate()`, see
+- Two backends exist, both Zephyr only; the Kconfig choice `FWUAL_BACKEND` selects one:
+  - **MCUboot** (`libs/fwual/mcuboot/`, default with `CONFIG_BOOTLOADER_MCUBOOT`). It writes to the MCUboot
+    secondary slot, verifies SHA-256, requests a test swap on activate and confirms the image after reboot.
+  - **ROM dual-image boot** (`libs/fwual/rom_dualboot/`, RW61x without MCUboot and TF-M,
+    `CONFIG_FWUAL_BACKEND_ROM_DUALBOOT=y`). The boot ROM selects one of two image areas; the update is written to
+    the area that is not running. Package formats, flash layout, device setup and limitations:
+    [FWUAL Backend: ROM Dual-Image Boot](fwual_rom_dualboot.md).
+- `fwual_get_update_target()` reports the image area an update is written to. The agents send it as the
+  `update_partition` device attribute, so the server can deliver the package built for that area (ROM dual-image
+  boot only; MCUboot returns `FWUAL_ERR_UNSUPPORTED` and the attribute is not sent).
+- With MCUboot the upgrade is requested in test mode (`BOOT_UPGRADE_TEST` in `fwual_activate()`, see
   `libs/fwual/mcuboot/fwual_mcuboot.c`), so the swap is temporary until the agent calls `fwual_confirm()`.
 - FWUAL state is persisted in NVS so that the state survives the reboot and power loss.
 - FWUAL never reboots the device; the agent does.
 
 The call order, return codes and capability flags are documented in `include/fwual/fwual.h`.
 
-The OTA samples require MCUboot to be configured for swap using the "move" variant; the details are in the
-sample READMEs (see [Reference Agents](#reference-agents)).
+With MCUboot, the OTA samples require swap using the "move" variant. Both samples also have a ROM dual-image boot
+variant (`FILE_SUFFIX=dualboot`); the details are in the sample READMEs (see [Reference Agents](#reference-agents)).
 
 ---
 
@@ -317,7 +327,7 @@ These are build-wide and also select what the OTA Library links against.
 | Client credential provider | `EL2GO_OTA_CRED_PROVIDER` choice | `EL2GO_OTA_CRED_PROVIDER` | `psa` | `psa` | `libs/el2go_ota_lib/src/cred/el2go_ota_cred.h` |
 | Message transport | `EL2GO_OTA_TRANSPORT_BACKEND` choice | `EL2GO_OTA_TRANSPORT_BACKEND` | `grpc` | `grpc` | `libs/el2go_ota_lib/src/transport/el2go_ota_transport.h` |
 | Pending status store (KVS) | follows `OS` | follows `OS` | -- | `zephyr` (NVS); `linux` uses the weak default (no persistence) | `libs/el2go_ota_lib/src/osal/el2go_ota_kvs.h` |
-| FWUAL backend | always `mcuboot` on Zephyr | none (weak defaults only) | -- | `mcuboot` | `include/fwual/fwual.h` |
+| FWUAL backend | `FWUAL_BACKEND` choice | none (weak defaults only) | `mcuboot` with MCUboot, else none | `mcuboot`, `rom_dualboot` | `include/fwual/fwual.h`, `libs/fwual/src/fwual_backend.h` |
 | Agent diagnostics | `EL2GO_OTA_DIAG_BACKEND` choice | `DIAG_BACKEND` | `console` | `console`, `ringbuf` | `applications/ota_agents/common/diag/el2go_ota_diag.h` |
 | Agent state persistence | `EL2GO_OTA_PERSIST_BACKEND` choice | `PERSIST_BACKEND` | `default` (RAM only) | `nvs` | `applications/ota_agents/common/persist/el2go_ota_persist.h` |
 | Network-up event | `EL2GO_OTA_EVENT_BACKEND` choice | `EVENT_BACKEND` | `default` (no events) | `netmgmt` | `applications/ota_agents/common/event/el2go_ota_event.h` |
@@ -338,8 +348,9 @@ On Linux none of the agent support or FWUAL backends exist yet, so the weak defa
    and map it to the CMake variable in `zephyr/CMakeLists.txt` if it is not mapped already.
 4. Run the public and internal test suites of the affected component.
 
-The FWUAL backend is the exception: it is currently added unconditionally (`libs/fwual/CMakeLists.txt`,
-`add_subdirectory(mcuboot)`). A second FWUAL backend needs a selection variable there first.
+The FWUAL backend is the exception: each backend directory is added by `libs/fwual/CMakeLists.txt` and builds its
+sources only when its `FWUAL_BACKEND` choice entry is selected. A new backend implements the hooks of
+`libs/fwual/src/fwual_backend.h` and adds an entry to that choice (`libs/fwual/Kconfig`).
 
 To port to a new platform, start with the FWUAL backend and the KVS; the remaining backends are
 mostly reusable or have usable weak defaults.
@@ -362,6 +373,8 @@ mostly reusable or have usable weak defaults.
   key-value store.
 - One update session at a time; the OTA Library and FWUAL are not thread-safe.
 - Full images only (no delta); SHA-256 only.
+- ROM dual-image boot backend: no revert of an image that passes the ROM check, RW61x A2 only (see
+  [FWUAL Backend: ROM Dual-Image Boot](fwual_rom_dualboot.md#limitations)).
 - The default root CA in `include/ota/el2go_ota_certificates.h` is a placeholder and must be replaced.
 
 ---
@@ -373,5 +386,6 @@ mostly reusable or have usable weak defaults.
 | Public API (functions, types, return codes) | [API manual (PDF)](EL2GO_OTA_UserManual.pdf), headers in `include/ota/`, `include/fwual/` |
 | Protocol messages | `libs/protobuf/ota/` (generated nanopb code) |
 | Configuration, flash layout, build and run | [OTA agent core sample](../../zephyr/samples/el2go_ota_agent_core/README.rst), [OTA agent advanced sample](../../zephyr/samples/el2go_ota_agent_advanced/README.rst) |
-| Kconfig options | `libs/el2go_ota_lib/Kconfig`, `libs/fwual/mcuboot/Kconfig`, `zephyr/Kconfig` |
+| FWUAL ROM dual-image boot backend | [FWUAL Backend: ROM Dual-Image Boot](fwual_rom_dualboot.md) |
+| Kconfig options | `libs/el2go_ota_lib/Kconfig`, `libs/fwual/Kconfig`, `libs/fwual/mcuboot/Kconfig`, `libs/fwual/rom_dualboot/Kconfig`, `zephyr/Kconfig` |
 | Backend selection (Zephyr) | `zephyr/CMakeLists.txt` |
