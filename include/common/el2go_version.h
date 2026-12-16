@@ -23,7 +23,7 @@
  */
 
 #define EL2GO_LIB_VERSION_MAJOR 7U /**< Major version number */
-#define EL2GO_LIB_VERSION_MINOR 0U /**< Minor version number */
+#define EL2GO_LIB_VERSION_MINOR 1U /**< Minor version number */
 #define EL2GO_LIB_VERSION_PATCH 0U /**< Patch version number */
 
 /** @} */ /* end of el2go_version */
