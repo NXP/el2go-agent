@@ -284,6 +284,24 @@ el2go_status_t net_crypto_cert_get_pubkey(const uint8_t *cert_der, size_t cert_d
                                           size_t *pubkey_len);
 
 /**
+ * @brief Convert a PEM or DER encoded X.509 certificate to DER.
+ *
+ * PEM input must be NUL terminated with the NUL byte included in cert_len (MbedTLS rule).
+ * DER input is returned unchanged. For a PEM chain only the first certificate is returned.
+ *
+ * @param[in]  cert         PEM or DER encoded certificate buffer.
+ * @param[in]  cert_len     Length of the certificate buffer in bytes.
+ * @param[out] der_out      Output buffer for the DER encoded certificate.
+ * @param[in]  der_out_size Size of the output buffer in bytes.
+ * @param[out] der_len      Number of DER bytes written.
+ *
+ * @return @ref el2go_status_t value, @ref EL2GO_STATUS_SUCCESS on success,
+ *         @ref EL2GO_STATUS_BUFFER_TOO_SMALL if der_out is too small.
+ */
+el2go_status_t net_crypto_cert_pem_to_der(const uint8_t *cert, size_t cert_len, uint8_t *der_out,
+                                          size_t der_out_size, size_t *der_len);
+
+/**
  * @brief Extract the subject or issuer Distinguished Name from a DER-encoded X.509 certificate.
  *
  * @param[in]  cert_der      DER or PEM encoded certificate buffer.

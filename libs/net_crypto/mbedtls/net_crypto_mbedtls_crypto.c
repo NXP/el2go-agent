@@ -257,6 +257,50 @@ exit:
     return status;
 }
 
+el2go_status_t net_crypto_cert_pem_to_der(const uint8_t *cert, size_t cert_len, uint8_t *der_out,
+                                          size_t der_out_size, size_t *der_len)
+{
+    int ret = 0;
+    mbedtls_x509_crt crt = { 0 };
+    el2go_status_t status = EL2GO_STATUS_SUCCESS;
+
+    EL2GO_DBG_TRACE_FUNCTION_CALL;
+
+    if (!cert || !cert_len || !der_out || !der_out_size || !der_len)
+        return EL2GO_STATUS_INVALID_PARAMETER;
+
+    *der_len = 0U;
+
+    mbedtls_x509_crt_init(&crt);
+
+    ret = mbedtls_x509_crt_parse(&crt, cert, cert_len);
+    if (ret != 0) {
+        EL2GO_DBG_PRINTF(ERROR, "Certificate parse failed: -0x%04x\n", -ret);
+        status = EL2GO_STATUS_NET_CRYPTO_INVALID_CERT;
+        goto exit;
+    }
+
+    if (crt.raw.len == 0U) {
+        status = EL2GO_STATUS_NET_CRYPTO_INVALID_CERT;
+        goto exit;
+    }
+
+    if (crt.raw.len > der_out_size) {
+        status = EL2GO_STATUS_BUFFER_TOO_SMALL;
+        goto exit;
+    }
+    memcpy(der_out, crt.raw.p, crt.raw.len);
+    *der_len = crt.raw.len;
+
+    EL2GO_DBG_PRINTF(VERBOSE, "Certificate converted to DER (%zu bytes)\n", *der_len);
+
+exit:
+    mbedtls_x509_crt_free(&crt);
+
+    EL2GO_DBG_PRINTF(VERBOSE, "%s returned %d\n", __func__, status);
+    return status;
+}
+
 el2go_status_t net_crypto_cert_get_dn(const uint8_t *cert_der, size_t cert_der_len, bool is_subject,
                                       char *dn_out, size_t dn_out_size)
 {

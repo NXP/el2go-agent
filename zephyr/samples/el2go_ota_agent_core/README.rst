@@ -110,11 +110,9 @@ Which files configure it:
    * - :file:`boards/<board>_rw612.conf` (RTP agent, MQTT demo, Import Blob)
      - ``CONFIG_SECURE_STORAGE_ITS_STORE_IMPLEMENTATION_ZMS=y`` and the ITS size settings (non-TF-M board targets)
 
-The RTP agent, MQTT demo, OTA agent core and OTA agent advanced samples use identical
+All samples (RTP agent, MQTT demo, Import Blob, CSR, OTA agent core and OTA agent advanced) use identical
 ``CONFIG_SECURE_STORAGE_ITS_MAX_DATA_SIZE=2944`` and ``CONFIG_SECURE_STORAGE_ITS_STORE_ZMS_SECTOR_SIZE=8192``.
-The Import Blob sample uses ``CONFIG_SECURE_STORAGE_ITS_MAX_DATA_SIZE=1024`` and does not set the sector size (known
-difference). The CSR sample sets neither the maximum data size nor the sector size (known difference). The ITS
-settings should be kept identical between the applications that share the partition.
+The ITS settings must be kept identical between the applications that share the partition.
 
 Rules:
 

@@ -185,15 +185,45 @@ exit:
     return status;
 }
 
+psa_status_t pem_to_der_format(const uint8_t *cert_buf, size_t cert_buf_size, uint8_t *der_buf,
+                               size_t der_buf_size, size_t *der_len)
+{
+    el2go_status_t status = EL2GO_STATUS_FAILURE;
+
+    if (cert_buf == NULL || cert_buf_size == 0U || der_buf == NULL || der_buf_size == 0U ||
+        der_len == NULL) {
+        return PSA_ERROR_INVALID_ARGUMENT;
+    }
+
+    status = net_crypto_cert_pem_to_der(cert_buf, cert_buf_size, der_buf, der_buf_size, der_len);
+
+    switch (status) {
+    case EL2GO_STATUS_SUCCESS:
+        return PSA_SUCCESS;
+    case EL2GO_STATUS_BUFFER_TOO_SMALL:
+        return PSA_ERROR_BUFFER_TOO_SMALL;
+    case EL2GO_STATUS_NOT_IMPLEMENTED:
+        return PSA_ERROR_NOT_SUPPORTED;
+    case EL2GO_STATUS_INVALID_PARAMETER:
+        return PSA_ERROR_INVALID_ARGUMENT;
+    case EL2GO_STATUS_NET_CRYPTO_INVALID_CERT:
+        return PSA_ERROR_INVALID_ARGUMENT;
+    default:
+        return PSA_ERROR_GENERIC_ERROR;
+    }
+}
+
 psa_status_t store_certificate(psa_key_id_t cert_id, const uint8_t *cert_buf, size_t cert_buf_size)
 {
     psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
+    psa_key_attributes_t existing = PSA_KEY_ATTRIBUTES_INIT;
     psa_key_id_t imported_id = PSA_KEY_ID_NULL;
     psa_status_t status = PSA_ERROR_GENERIC_ERROR;
 
     if (!EL2GO_CSR_STORE_CERT_IN_ITS) {
         LOG(LOG_TRACE, "Storing x.509 certificate in ITS is disabled, skipping.\r\n");
-        return PSA_SUCCESS;
+        status = PSA_SUCCESS;
+        goto exit;
     }
 
     if (cert_buf == NULL || cert_buf_size == 0U ||
@@ -209,6 +239,14 @@ psa_status_t store_certificate(psa_key_id_t cert_id, const uint8_t *cert_buf, si
 
     status = psa_import_key(&attributes, cert_buf, cert_buf_size, &imported_id);
     if (status == PSA_ERROR_ALREADY_EXISTS) {
+        /* Only replace a previous certificate, never a key stored under the same ID */
+        status = psa_get_key_attributes(cert_id, &existing);
+        if (status != PSA_SUCCESS || psa_get_key_type(&existing) != PSA_KEY_TYPE_RAW_DATA) {
+            LOG(LOG_ERROR, "ID 0x%08X is used by a non-certificate object, not replacing it!\r\n",
+                (unsigned int)cert_id);
+            status = PSA_ERROR_ALREADY_EXISTS;
+            goto exit;
+        }
         LOG(LOG_TRACE, "Certificate object already exists, replacing it.\r\n");
         status = psa_destroy_key(cert_id);
         if (status != PSA_SUCCESS) {
@@ -228,5 +266,6 @@ psa_status_t store_certificate(psa_key_id_t cert_id, const uint8_t *cert_buf, si
 
 exit:
     psa_reset_key_attributes(&attributes);
+    psa_reset_key_attributes(&existing);
     return status;
 }

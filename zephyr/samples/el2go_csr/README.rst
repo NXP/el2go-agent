@@ -73,12 +73,23 @@ Prepare the Demo
     For the Zephyr build it defaults to ``LOG_TRACE`` (all messages). Available levels are
     ``LOG_ERROR``, ``LOG_WARNING``, ``LOG_INFO``, ``LOG_DEBUG`` and ``LOG_TRACE``.
 
-3.  Build the application.
+3.  [Optional] Storing the verified certificate in ITS for the OTA agents is disabled by default. To enable it, set
+    the following in :zephyr_file:`modules/lib/nxp_iot_agent/zephyr/samples/el2go_csr/prj.conf`:
+    ``CONFIG_EL2GO_CSR_STORE_CERT_IN_ITS=y``
+    ``CONFIG_EL2GO_CSR_CERT_ID=0x3021`` (optional, this is the default)
 
-4.  Connect the USB-C (FRDM-RW612) or Micro-USB (RD-RW612-BGA) cable to the PC host and the MCU-Link USB port
+    The certificate is stored as a DER encoded raw data object (PEM input is converted on the device). The ID must
+    match ``CONFIG_EL2GO_OTA_CLIENT_CERT_OBJECT_ID`` of the OTA agent; an existing object of another type under this
+    ID is not replaced. ``CONFIG_SECURE_STORAGE_ITS_MAX_DATA_SIZE=2944`` and
+    ``CONFIG_SECURE_STORAGE_ITS_STORE_ZMS_SECTOR_SIZE=8192`` must stay identical to the OTA agent samples.
+    ``CONFIG_MAIN_STACK_SIZE=16384`` is required for certificate verification and storage.
+
+4.  Build the application.
+
+5.  Connect the USB-C (FRDM-RW612) or Micro-USB (RD-RW612-BGA) cable to the PC host and the MCU-Link USB port
     (J10 [FRDM-RW612] or J7 [RD-RW612-BGA]) on the board.
 
-5.  Open a serial terminal with the following settings:
+6.  Open a serial terminal with the following settings:
 
     - 115200 baud rate
     - 8 data bits
@@ -86,14 +97,14 @@ Prepare the Demo
     - One stop bit
     - No flow control
 
-6.  Flash the application to the board using west flash command.
+7.  Flash the application to the board using west flash command.
 
-7.  Using the Host Tool, write a TLV-encoded configuration block to the predefined flash location
+8.  Using the Host Tool, write a TLV-encoded configuration block to the predefined flash location
     (see RW612 Flash Layout and Configuration Block Format below), then reset the board or
     otherwise trigger the application to run. In certificate verification mode, the X.509 certificate
     must also be written to flash before the reset.
 
-8.  Using the Host Tool, read back the status code (and, in CSR generation mode, the generated CSR from the
+9.  Using the Host Tool, read back the status code (and, in CSR generation mode, the generated CSR from the
     CSR destination address) once the application has printed its EXIT message.
 
 RW612 Flash Layout

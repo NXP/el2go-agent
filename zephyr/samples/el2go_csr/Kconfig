@@ -7,7 +7,8 @@ config EL2GO_CSR_STORE_CERT_IN_ITS
     help
       After the X509 certificate passed the challenge-response verification
       against the on-device key, import it as a persistent PSA raw-data object
-      under EL2GO_CSR_CERT_ID.
+      under EL2GO_CSR_CERT_ID. PEM input is converted on the device, the stored
+      object is always DER encoded as required by the OTA agent.
 
 config EL2GO_CSR_CERT_ID
     hex "PSA object ID for the stored X509 certificate"

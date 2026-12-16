@@ -172,6 +172,19 @@ __weak el2go_status_t net_crypto_cert_get_pubkey(const uint8_t *cert_der, size_t
     return EL2GO_STATUS_NOT_IMPLEMENTED;
 }
 
+__weak el2go_status_t net_crypto_cert_pem_to_der(const uint8_t *cert, size_t cert_len,
+                                                 uint8_t *der_out, size_t der_out_size,
+                                                 size_t *der_len)
+{
+    (void)cert;
+    (void)cert_len;
+    (void)der_out;
+    (void)der_out_size;
+    (void)der_len;
+
+    return EL2GO_STATUS_NOT_IMPLEMENTED;
+}
+
 __weak el2go_status_t net_crypto_cert_get_dn(const uint8_t *cert_der, size_t cert_der_len,
                                              bool is_subject, char *dn_out, size_t dn_out_size)
 {

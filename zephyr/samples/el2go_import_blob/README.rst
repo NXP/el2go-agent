@@ -20,8 +20,8 @@ The application can be built in two variants, selected by the board target:
   is backed by the Zephyr Secure Storage subsystem (ZMS) on the ``its_partition`` declared in
   :file:`boards/<board>_rw612.overlay`. The settings are taken from :file:`boards/<board>_rw612.conf`. The
   ``its_partition`` is located at ``0x08840000`` and is 128 KB in size (identical for both boards). The maximum ITS
-  entry size is set with ``CONFIG_SECURE_STORAGE_ITS_MAX_DATA_SIZE=1024`` in
-  :file:`boards/<board>_rw612.conf`. The other EL2GO samples
+  entry size is set with ``CONFIG_SECURE_STORAGE_ITS_MAX_DATA_SIZE=2944`` and the ZMS sector size with
+  ``CONFIG_SECURE_STORAGE_ITS_STORE_ZMS_SECTOR_SIZE=8192`` in :file:`boards/<board>_rw612.conf`. The other EL2GO samples
   (RTP agent, MQTT demo, OTA agents, CSR) use the same partition. Do not erase, move or resize it if you want to use
   the imported objects from them.
 
@@ -144,8 +144,8 @@ Prepare the Demo
     ``#define TFM_HAL_ITS_SECTORS_PER_BLOCK (3)``
 
     [Non-TF-M only] The maximum ITS entry size is set in :file:`boards/<board>_rw612.conf`
-    (``CONFIG_SECURE_STORAGE_ITS_MAX_DATA_SIZE``, 1024 in this sample); the RTP agent, MQTT demo and OTA agent
-    samples use 2944.
+    (``CONFIG_SECURE_STORAGE_ITS_MAX_DATA_SIZE=2944``, ``CONFIG_SECURE_STORAGE_ITS_STORE_ZMS_SECTOR_SIZE=8192``),
+    identical to the RTP agent, MQTT demo, OTA agent and CSR samples.
 
 4.  [Optional] [TF-M] EdgeLock 2GO applications support two boot modes:
 

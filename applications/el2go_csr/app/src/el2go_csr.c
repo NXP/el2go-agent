@@ -28,7 +28,9 @@ static psa_status_t verify_recv_x509_cert(cert_storage_context_t *ctx)
     psa_status_t psa_status = PSA_ERROR_GENERIC_ERROR;
     psa_key_id_t key_id = PSA_KEY_ID_NULL;
     uint8_t *cert_input_buf_imm = NULL;
+    uint8_t *cert_der_buf = NULL;
     uint32_t cert_size = 0U;
+    size_t cert_der_len = 0U;
 
     if (!ctx) {
         LOG(LOG_ERROR, "Invalid context for x.509 certificate storage verification provided!\r\n");
@@ -44,8 +46,9 @@ static psa_status_t verify_recv_x509_cert(cert_storage_context_t *ctx)
         goto exit;
     }
 
-    cert_input_buf_imm = (uint8_t *)malloc(cert_size);
-    if (!cert_input_buf_imm) {
+    cert_input_buf_imm = (uint8_t *)malloc(cert_size + 1U);
+    cert_der_buf = (uint8_t *)malloc(MAX_X509_CERT_SIZE);
+    if (!cert_input_buf_imm || !cert_der_buf) {
         LOG(LOG_ERROR, "Memory allocation for x.509 certificate verification failed!\r\n");
         psa_status = PSA_ERROR_INSUFFICIENT_MEMORY;
         goto exit;
@@ -56,17 +59,25 @@ static psa_status_t verify_recv_x509_cert(cert_storage_context_t *ctx)
         psa_status = PSA_ERROR_STORAGE_FAILURE;
         goto exit;
     }
+    cert_input_buf_imm[cert_size] = '\0';
+
+    psa_status = pem_to_der_format(cert_input_buf_imm, cert_size + 1U, cert_der_buf,
+                                   MAX_X509_CERT_SIZE, &cert_der_len);
+    if (psa_status != PSA_SUCCESS) {
+        LOG(LOG_ERROR, "x.509 certificate is neither valid PEM nor DER!\r\n");
+        goto exit;
+    }
     LOG(LOG_DEBUG,
         "x.509 certificate has been read successfully from memory! Verifying keypair...\r\n");
 
-    psa_status = verify_certificate(key_id, cert_input_buf_imm, cert_size);
+    psa_status = verify_certificate(key_id, cert_der_buf, cert_der_len);
     if (psa_status != PSA_SUCCESS) {
         LOG(LOG_ERROR, "Certificate verification failed!\r\n");
         psa_status = PSA_ERROR_INVALID_SIGNATURE;
         goto exit;
     }
 
-    psa_status = store_certificate((psa_key_id_t)EL2GO_CSR_CERT_ID, cert_input_buf_imm, cert_size);
+    psa_status = store_certificate((psa_key_id_t)EL2GO_CSR_CERT_ID, cert_der_buf, cert_der_len);
     if (psa_status != PSA_SUCCESS) {
         LOG(LOG_ERROR, "Storing x.509 certificate in ITS failed!\r\n");
         goto exit;
@@ -75,8 +86,12 @@ static psa_status_t verify_recv_x509_cert(cert_storage_context_t *ctx)
 exit:
     LOG(LOG_TRACE, "Returning to main function from verify_recv_x509_cert subroutine.\r\n");
     if (cert_input_buf_imm) {
-        memset(cert_input_buf_imm, 0, cert_size);
+        memset(cert_input_buf_imm, 0, cert_size + 1U);
         free(cert_input_buf_imm);
+    }
+    if (cert_der_buf) {
+        memset(cert_der_buf, 0, MAX_X509_CERT_SIZE);
+        free(cert_der_buf);
     }
     return psa_status;
 }

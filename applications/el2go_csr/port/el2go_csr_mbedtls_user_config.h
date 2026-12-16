@@ -55,6 +55,10 @@
 #define MBEDTLS_PEM_WRITE_C
 #endif
 
+#ifndef MBEDTLS_PEM_PARSE_C
+#define MBEDTLS_PEM_PARSE_C
+#endif
+
 #ifndef MBEDTLS_PLATFORM_C
 #define MBEDTLS_PLATFORM_C
 #endif

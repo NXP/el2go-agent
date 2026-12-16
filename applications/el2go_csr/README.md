@@ -191,8 +191,16 @@ When the configuration block specifies certificate storage/verification, the app
 
 1. Parse the key ID and certificate source address from the configuration
 2. Read the X.509 certificate from the configuration block specified memory location
-3. Verify the certificate's public key matches the PSA key by generating a signature using the private key and verifying it using the public key embedded in the certificate (challenge-response mechanism)
-4. Return the verification status
+3. Convert the certificate to DER (PEM is decoded on the device, DER is used as-is, only the first certificate of a PEM chain is kept)
+4. Verify the certificate's public key matches the PSA key by generating a signature using the private key and verifying it using the public key embedded in the certificate (challenge-response mechanism)
+5. Optionally store the DER certificate in ITS (see below)
+6. Return the verification status
+
+#### Storing the certificate in ITS
+
+If the application is built with `EL2GO_CSR_STORE_CERT_IN_ITS` enabled (CMake option `EL2GO_CSR_STORE_CERT_IN_ITS=ON`, or `CONFIG_EL2GO_CSR_STORE_CERT_IN_ITS=y` in the Zephyr sample), the verified certificate is imported as a persistent PSA raw-data object under `EL2GO_CSR_CERT_ID` (default `0x3021`, matching the OTA library default `EL2GO_OTA_CLIENT_CERT_OBJECT_ID`).
+
+The stored object is the DER certificate from step 3, so it is **always DER encoded**, as required by the OTA agent TLS stack. The PEM certificate returned by the EdgeLock 2GO API can be written to memory as received, no host-side `openssl x509 -outform DER` conversion is needed.
 
 Example log output (with `CSR_LOG_LEVEL` set to `LOG_INFO`):
 
@@ -260,7 +268,7 @@ Used when requesting an X.509 certificate to be verified and stored on the devic
 | Device Operation | `0x42` | Operation type |
 | Key ID | `0x43` | PSA key identifier |
 | Certificate Source Address | `0x45` | Memory address where the X.509 certificate is located |
-| Certificate Source Size | `0x46` | Size of the X.509 certificate in bytes |
+| Certificate Source Size | `0x46` | Size of the X.509 certificate in bytes, as written to memory (PEM or DER) |
 | Integrity Algorithm | `0x47` | Algorithm used for integrity verification |
 | Integrity Value | `0x48` | Checksum over all preceding fields, must be the last field |
 

@@ -66,13 +66,29 @@ psa_status_t verify_certificate(psa_key_id_t key_id, const uint8_t *cert_buf, si
 */
 psa_status_t generate_key(psa_key_attributes_t *attr, psa_key_id_t *key_id, bool regeneration_flag);
 
+/*! @brief Convert a PEM or DER x.509 certificate to DER via net_crypto.
+ *
+ * PEM input must be NUL terminated with the NUL byte included in cert_buf_size.
+ *
+ * @param[in]  cert_buf: Certificate in PEM or DER format.
+ * @param[in]  cert_buf_size: Size of cert_buf in bytes.
+ * @param[out] der_buf: Output buffer for the DER certificate.
+ * @param[in]  der_buf_size: Size of der_buf in bytes.
+ * @param[out] der_len: Length of the DER certificate.
+ * @retval PSA_SUCCESS: Conversion successful.
+*/
+psa_status_t pem_to_der_format(const uint8_t *cert_buf, size_t cert_buf_size, uint8_t *der_buf,
+                               size_t der_buf_size, size_t *der_len);
+
 /*! @brief Store a DER encoded x.509 certificate as a persistent PSA key object.
  *
  * The certificate is imported as a PSA_KEY_TYPE_RAW_DATA key with export-only usage
  * and persistent lifetime, so it is kept in ITS and can be read back by other
  * applications with psa_export_key() (e.g. the OTA library credential provider).
- * An existing object with the same ID is replaced.
+ * An existing certificate (raw data) with the same ID is replaced, any other object
+ * type under that ID is left untouched and PSA_ERROR_ALREADY_EXISTS is returned.
  * If EL2GO_CSR_STORE_CERT_IN_ITS is 0, the function does nothing and returns PSA_SUCCESS.
+ * Only DER input is expected, use pem_to_der_format() to convert PEM input first.
  *
  * @param[in] cert_id: PSA key identifier under which the certificate is stored.
  * @param[in] cert_buf: Pointer to the DER encoded certificate.
