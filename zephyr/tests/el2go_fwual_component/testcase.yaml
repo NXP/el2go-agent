@@ -1,3 +1,7 @@
+# Copyright 2026 NXP
+#
+# SPDX-License-Identifier: Apache-2.0
+
 tests:
   nxp_iot_agent.el2go_fwual_component:
     tags:

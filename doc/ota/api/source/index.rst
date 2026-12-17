@@ -1,3 +1,8 @@
+..
+    Copyright 2026 NXP
+
+    SPDX-License-Identifier: Apache-2.0
+
 EL2GO OTA Library and FWUAL API Documentation (release |release|)
 =================================================================
 

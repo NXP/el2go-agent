@@ -1,3 +1,8 @@
+..
+    Copyright 2026 NXP
+
+    SPDX-License-Identifier: Apache-2.0
+
 .. _el2go_csr:
 
 EL2GO CSR Application

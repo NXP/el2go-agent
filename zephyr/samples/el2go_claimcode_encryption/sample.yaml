@@ -1,3 +1,7 @@
+# Copyright 2024,2026 NXP
+#
+# SPDX-License-Identifier: Apache-2.0
+
 sample:
   name: EL2GO Claimcode Encryption
   description: The EdgeLock 2GO claimcode encryption sample demonstrates how to encrypt a claimcode for onboarding a device with the EdgeLock 2GO cloud service

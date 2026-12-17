@@ -1,3 +1,7 @@
+# Copyright 2024,2026 NXP
+#
+# SPDX-License-Identifier: Apache-2.0
+
 name: nxp_iot_agent
 build:
   cmake: zephyr

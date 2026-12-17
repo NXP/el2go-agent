@@ -1,3 +1,7 @@
+# Copyright 2024-2026 NXP
+#
+# SPDX-License-Identifier: Apache-2.0
+
 sample:
   name: EL2GO Import Blob
   description: The EdgeLock 2GO import blob sample demonstrates how to import and optionally use offline provisioned blobs from flash

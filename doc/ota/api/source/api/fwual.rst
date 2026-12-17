@@ -1,3 +1,8 @@
+..
+    Copyright 2026 NXP
+
+    SPDX-License-Identifier: Apache-2.0
+
 FWUAL (Firmware Update Abstraction Layer) API
 =============================================
 

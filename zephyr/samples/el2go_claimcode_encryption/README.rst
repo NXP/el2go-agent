@@ -1,3 +1,8 @@
+..
+    Copyright 2024-2026 NXP
+
+    SPDX-License-Identifier: Apache-2.0
+
 .. _el2go_claimcode_encryption:
 
 EL2GO Claimcode Encryption Application

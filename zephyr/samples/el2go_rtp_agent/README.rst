@@ -1,3 +1,8 @@
+..
+    Copyright 2026 NXP
+
+    SPDX-License-Identifier: Apache-2.0
+
 .. _el2go_rtp_agent:
 
 EL2GO RTP Agent Application

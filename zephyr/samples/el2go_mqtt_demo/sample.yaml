@@ -1,3 +1,7 @@
+# Copyright 2024-2026 NXP
+#
+# SPDX-License-Identifier: Apache-2.0
+
 sample:
   name: EL2GO MQTT Demo
   description: The EdgeLock 2GO MQTT demo sample demonstrates a connection to AWS or Azure MQTT services with preprovisioned EL2GO objects
