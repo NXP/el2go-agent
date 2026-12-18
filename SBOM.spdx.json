@@ -2,20 +2,20 @@
   "SPDXID": "SPDXRef-DOCUMENT",
   "spdxVersion": "SPDX-2.3",
   "creationInfo": {
-    "created": "2026-11-23T06:28:42Z",
+    "created": "2026-12-18T12:27:54Z",
     "creators": [
       "Organization: NXP"
     ],
     "licenseListVersion": "3.28"
   },
-  "name": "el2go-agent-v7.0.0",
+  "name": "el2go-agent-v7.1.0",
   "dataLicense": "CC0-1.0",
-  "documentNamespace": "https://nxp.com/spdx/1fad8850-2cf5-4f06-8af2-6e0d6ea4ac39",
+  "documentNamespace": "https://nxp.com/spdx/340d1564-c97a-40ef-acf7-b4152a31eb77",
   "packages": [
     {
-      "SPDXID": "SPDXRef-package-1fad8850-2cf5-4f06-8af2-6e0d6ea4ac39",
+      "SPDXID": "SPDXRef-package-340d1564-c97a-40ef-acf7-b4152a31eb77",
       "name": "el2go-agent",
-      "versionInfo": "v7.0.0",
+      "versionInfo": "v7.1.0",
       "licenseConcluded": "(Apache-2.0)",
       "licenseDeclared": "(Apache-2.0)",
       "downloadLocation": "https://github.com/NXP/el2go-agent",
@@ -92,16 +92,26 @@
     {
       "spdxElementId": "SPDXRef-DOCUMENT",
       "relationshipType": "DESCRIBES",
-      "relatedSpdxElement": "SPDXRef-package-1fad8850-2cf5-4f06-8af2-6e0d6ea4ac39"
+      "relatedSpdxElement": "SPDXRef-package-340d1564-c97a-40ef-acf7-b4152a31eb77"
     },
     {
-      "spdxElementId": "SPDXRef-package-1fad8850-2cf5-4f06-8af2-6e0d6ea4ac39",
+      "spdxElementId": "SPDXRef-package-340d1564-c97a-40ef-acf7-b4152a31eb77",
       "relationshipType": "CONTAINS",
       "relatedSpdxElement": "SPDXRef-package-748643e9-5267-4018-961d-7e913ca90bbd"
     },
     {
-      "spdxElementId": "SPDXRef-package-1fad8850-2cf5-4f06-8af2-6e0d6ea4ac39",
+      "spdxElementId": "SPDXRef-package-340d1564-c97a-40ef-acf7-b4152a31eb77",
+      "relationshipType": "DYNAMIC_LINK",
+      "relatedSpdxElement": "SPDXRef-package-748643e9-5267-4018-961d-7e913ca90bbd"
+    },
+    {
+      "spdxElementId": "SPDXRef-package-340d1564-c97a-40ef-acf7-b4152a31eb77",
       "relationshipType": "CONTAINS",
+      "relatedSpdxElement": "SPDXRef-package-932ae85e-1ab6-4565-b641-b1c6b49b807e"
+    },
+    {
+      "spdxElementId": "SPDXRef-package-340d1564-c97a-40ef-acf7-b4152a31eb77",
+      "relationshipType": "DYNAMIC_LINK",
       "relatedSpdxElement": "SPDXRef-package-932ae85e-1ab6-4565-b641-b1c6b49b807e"
     }
   ]
