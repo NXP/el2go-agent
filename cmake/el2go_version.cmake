@@ -1,7 +1,7 @@
 # Copyright 2026 NXP
 #
 # SPDX-License-Identifier: Apache-2.0
-#
+
 # el2go_version.cmake
 #
 # Parse the three version components from include/common/el2go_version.h and

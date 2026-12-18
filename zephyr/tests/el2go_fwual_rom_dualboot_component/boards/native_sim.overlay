@@ -2,7 +2,9 @@
  * Copyright 2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
- *
+ */
+
+/*
  * Flash simulator layout for the ROM dual-image boot backend component test:
  * two 256 KB image areas (image 1 at +0x40000) emulating the ROM dual-image boot.
  */
